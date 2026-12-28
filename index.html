@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Tube Surf V1.06 · 2026-12-28 · first load waits for the station list before warning (no false Moorgate/Upney warnings) -->
-<meta name="tubesurf-version" content="V1.06">
+<!-- Tube Surf V1.07 · 2026-12-28 · messages mixing closures and delays: each section drawn in its own status -->
+<meta name="tubesurf-version" content="V1.07">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tube Surf</title>
@@ -163,7 +163,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/p
 // Line colours as drawn in the official PDF (plus panel colours)
 const PDFCOL={'#f63119':'central','#bd5d16':'bakerloo','#ffcb35':'circle','#137c3c':'district','#f79cb3':'hammersmith-city','#70888e':'jubilee','#872054':'metropolitan','#2c2e35':'northern','#102a90':'piccadilly','#0a3797':'piccadilly','#11a7e0':'victoria','#1caae1':'victoria','#80d5bf':'waterloo-city','#6bcfb3':'waterloo-city','#15b8ad':'dlr','#5946a4':'elizabeth','#4c6366':'liberty','#ffa32b':'lioness','#088ecc':'mildmay','#59c274':'suffragette','#b43983':'weaver','#ff2e24':'windrush'};
 const COL={central:'#f63119',bakerloo:'#bd5d16',circle:'#ffcb35',district:'#137c3c','hammersmith-city':'#f79cb3',jubilee:'#70888e',metropolitan:'#872054',northern:'#2c2e35',piccadilly:'#102a90',victoria:'#11a7e0','waterloo-city':'#80d5bf',dlr:'#15b8ad',elizabeth:'#5946a4',liberty:'#4c6366',lioness:'#ffa32b',mildmay:'#088ecc',suffragette:'#59c274',weaver:'#b43983',windrush:'#ff2e24'};
-const VERSION='V1.06';
+const VERSION='V1.07';
 const CAT=s=>[10,18].includes(s)?'good':[1,2,4,16,20].includes(s)?'closed':[3,5,11].includes(s)?'part':[6,8,15].includes(s)?'severe':'minor';
 const RANK={good:0,minor:1,severe:2,part:3,closed:4};
 const $=id=>document.getElementById(id);
@@ -172,7 +172,8 @@ const pad=n=>String(n).padStart(2,'0');
 const fmt=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
 const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const clean=n=>String(n||'').replace(/\s+(Underground|DLR|Rail|Elizabeth line|Overground)\s+Station$/i,'').replace(/\s+Station$/i,'').replace(/ \(London\)/,'');
-const nkey=n=>clean(n).toLowerCase().replace(/\bheathrow airport\b/,'heathrow').replace(/[’`]/g,"'").replace(/\(.*?\)/g,'').replace(/&/g,'and').replace(/\bst\b\.?/g,'st').replace(/[^a-z0-9]/g,'').replace(/^kingscrossandstpancrasinternational$/,'kingscrossstpancras');
+// Olympia's bracket is what tells it from the other Kensingtons, so it stays
+const nkey=n=>clean(n).toLowerCase().replace(/\bheathrow airport\b/,'heathrow').replace(/[’`]/g,"'").replace(/\(olympia\)/,'olympia').replace(/\(.*?\)/g,'').replace(/&/g,'and').replace(/\bst\b\.?/g,'st').replace(/[^a-z0-9]/g,'').replace(/^kingscrossandstpancrasinternational$/,'kingscrossstpancras');
 const getJSON=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status+' '+u);return r.json()};
 
 let lines=[], status={}, closedStations=[], stnNotes={}, focus=null, mode='now', timer=null;
@@ -436,11 +437,25 @@ const AREAS={heathrow:['Heathrow Terminal 4','Heathrow Terminal 5'],heathrowairp
 const area=s=>{const v=s.match(/^(.*?)(\s+via\s+.+)?$/i);return(AREAS[nkey(v[1])]||[v[1]]).map(x=>x+(v[2]||''))};
 // other operators, in TfL's capitals or their own spelling (not plain "Southern": TfL says "Southern platform")
 const OTHER_OPS=/\b(?:GREATER ANGLIA|Greater Anglia|GWR|GREAT WESTERN|Great Western|c2c|C2C|HEATHROW EXPRESS|Heathrow Express|SOUTHEASTERN|Southeastern|SOUTHERN|THAMESLINK|Thameslink|SOUTH WESTERN RAILWAY|South Western Railway|CHILTERN|Chiltern Railways|AVANTI|Avanti West Coast|LNER|LONDON NORTHWESTERN|London Northwestern|EUROSTAR|Eurostar)\b/;
+// What a sentence says about the section it names: "No service between A and B" is closed even when the same message
+// goes on to "MINOR DELAYS between C and D". The last status wording before "between" counts, else "…is suspended" after it.
+const KINDS=[['closed',/\bno\s+(?:[\w&'’-]+\s+){0,6}?(?:services?|trains?)\b|\bsuspended\b|\bclosed\b|\bnot\s+(?:run|running|operate|operating)\b/gi],
+  ['severe',/\bsevere\s+delays\b/gi],['minor',/\bminor\s+delays\b/gi],['reduced',/\breduced\s+service\b/gi],['good',/\bgood\s+service\b/gi]];
+function kindAt(text,from,to){
+  const start=Math.max(...['. ','! ','? '].map(x=>text.lastIndexOf(x,from)))+1,before=text.slice(start,from),after=text.slice(to).split(/[.!?](?:\s|$)/)[0];
+  let kind=null,at=-1;
+  for(const[k,re]of KINDS)for(const m of before.matchAll(re))if(m.index>at){at=m.index;kind=k}
+  if(!kind&&/^\s*suspended\b|\b(?:is|are|will be|has been|have been|remains?)\s+(?:currently\s+)?(?:suspended|closed|not\s+(?:running|operating))\b/i.test(after))kind='closed';
+  return kind;   // null: the sentence doesn't say, so the status TfL filed the message under applies
+}
+// the status a message was filed under, as a drawing style
+const baseKind=s=>s.cat==='part'||s.cat==='closed'?'closed':s.cat==='severe'?'severe':s.sev===9?'minor':'reduced';
 function sectionsFromText(id,text){
   const n=net[id],out=[],miss=new Set();out.miss=miss;if(!n)return out;
+  // An aside before a slash would cut the list short: "Heathrow (all terminals) / Reading".
   // Tidy names first: "St." would end the clause at its full stop, and a short capitalised bracket is part of
   // a station's name ("Langley (Berks)", "Edgware Road (Circle Line)"), not an aside.
-  text=String(text||'').replace(/\b(services?|trains?)\s+from\s+([A-Z][^,.;:]*?)\s+to\s+(?=[A-Z])/g,'$1 between $2 and ').replace(/\bSt\.\s*/g,'St ').replace(/\s*\(([A-Z][\w&'’.-]*(?:\s+[A-Z][\w&'’.-]*){0,2})\)/g,'');
+  text=String(text||'').replace(/\(Olympia\)/gi,'Olympia').replace(/\s*\([^()]*\)(?=\s*\/)|\s*\(all [^()]*\)/gi,'').replace(/\b(services?|trains?)\s+from\s+([A-Z][^,.;:]*?)\s+to\s+(?=[A-Z])/g,'$1 between $2 and ').replace(/\bSt\.\s*/g,'St ').replace(/\s*\(([A-Z][\w&'’.-]*(?:\s+[A-Z][\w&'’.-]*){0,2})\)/g,'');
   // A sentence about another train company ("no GREATER ANGLIA service between Liverpool Street and Shenfield")
   // isn't about this line: drawing it would highlight track that's open, and its stations aren't on the map.
   // Likewise advice and what does run: "Use DISTRICT LINE services between…", "A special service operates between…"
@@ -456,7 +471,8 @@ function sectionsFromText(id,text){
   const leg=(a,b)=>{if(!a||!b||a.j===b.j)return null;const r=route(n,a.j,b.j);return r&&r.reverse()};   // route() runs end→start
   let m;
   while((m=re.exec(text))){
-    const raw=m[1].split(/\s+(and|&)\s+/i),toks=[];
+    const kind=kindAt(text,m.index,re.lastIndex);if(kind==='good')continue;
+    const raw=m[1].replace(/\s+(?:and|&)$/i,'').split(/\s+(and|&)\s+/i),toks=[];   // "…B and no service between C…": drop the loose "and"
     for(let i=0;i<raw.length;i+=2){const t=raw[i].replace(/^between\s+/i,'').trim();if(!t)continue;
       // keep names that contain "and"/"&" whole: "Heathrow Terminals 2 and 3", "Elephant & Castle"
       const prev=toks.length&&toks[toks.length-1],joined=prev&&prev.split(/\s*\/\s*/).pop()+' '+raw[i-1]+' '+t.split(/\s*\/\s*/)[0];
@@ -472,7 +488,7 @@ function sectionsFromText(id,text){
         let path=[],ok=true;
         for(let k=0;k+1<stops.length;k++){const r=leg(stops[k],stops[k+1]);if(!r){ok=false;break}path=path.concat(path.length?r.slice(1):r)}
         if(!ok){const r=leg(a,b);if(r)path=r;else continue}
-        if(path.length>1)out.push(path);
+        if(path.length>1){path.kind=kind;out.push(path)}
       }
   }
   return out;
@@ -507,11 +523,10 @@ async function loadStatus(){
       // every disruption: find the stretch(es) of track it names ("between X and Y")
       for(const s of status[r.id]){
         if(s.cat==='good')continue;
-        s.closure=s.cat==='part'||s.cat==='closed'||/\b(no service|suspended|closed)\b[^.]*\bbetween\b/i.test(s.reason);
         s.paths=sectionsFromText(r.id,s.reason);s.miss=[...(s.paths.miss||[])];s.line=r.id;s.found=s.paths.length>0;
         // TfL repeats one message on every status: "Severe delays between A and B... MINOR DELAYS on the rest of the line."
-        // The status the "rest of the line" sentence is about covers the whole line, not the named sections.
-        if(s.desc&&new RegExp(s.desc.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:on|across)\\s+the\\s+rest\\s+of\\s+the\\s+line','i').test(s.reason)){s.paths=[];s.found=false;s.rest=true;s.miss=[]}
+        // The status the "rest of the line" sentence is about covers the whole line; the named sections go on top.
+        if(s.desc&&new RegExp(s.desc.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:on|across)\\s+the\\s+rest\\s+of\\s+(?:the\\s+)?line','i').test(s.reason))s.rest=true;
         // "the 2324 train will terminate at Gospel Oak": a timetable note about a few trains, not the whole line
         if(!s.found&&!s.rest&&s.cat!=='closed'&&/\b\d{4}\b[^.]*\btrains?\b/i.test(s.reason)&&!/\bno (?:service|trains)\b/i.test(s.reason))s.trains=true;
       }
@@ -554,7 +569,8 @@ function freshness(){
   $('map').classList.toggle('stale',!!old);$('stamp').classList.toggle('old',!!old);
   if(old)$('stamp').textContent='Out of date · last updated '+new Date(lastOk).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+' · retrying…';
 }
-function resume(){if(document.visibilityState!=='visible'||mode!=='now')return;freshness();if(!loading&&Date.now()-lastOk>60e3)loadStatus()}
+function resume(){if(!lines.length)return;   // still starting up: the map isn't read yet
+  if(document.visibilityState!=='visible'||mode!=='now')return;freshness();if(!loading&&Date.now()-lastOk>60e3)loadStatus()}
 document.addEventListener('visibilitychange',resume);addEventListener('pageshow',resume);addEventListener('online',resume);addEventListener('focus',resume);
 setInterval(freshness,30e3);
 
@@ -585,7 +601,7 @@ function renderList(){
 let reports=[];
 function reportText(l,s){
   const t=new Date().toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-  const shown=s.trains?'individual trains only, not highlighted':s.rest?'covers the rest of the line':s.found?`highlighted ${s.paths.length} section${s.paths.length>1?'s':''}`:s.cat==='closed'?'whole line closed':'whole line marked (no section found)';
+  const shown=s.trains?'individual trains only, not highlighted':s.found?`highlighted ${s.paths.length} section${s.paths.length>1?'s':''} (${s.paths.map(p=>p.kind||baseKind(s)).join(', ')})${s.rest?' and the rest of the line ('+baseKind(s)+')':''}`:s.rest?'covers the rest of the line':s.cat==='closed'?'whole line closed':'whole line marked (no section found)';
   return`Tube Surf ${VERSION} · ${t} · ${$('period').textContent}\n${l.name} (${l.id}): ${s.desc}\nTfL: ${s.reason}\nMap: ${shown}${s.miss&&s.miss.length?` · couldn't find: ${s.miss.join(', ')}`:''}`;
 }
 function copyText(t){
@@ -627,18 +643,19 @@ function drawOverlay(){
   for(const l of lines){
     const n=net[l.id];if(!n)continue;
     const all=n.polys.map(d).join(''),w=n.lw,cat=lineCat(l.id),ss=status[l.id]||[];
-    if(faint&&ss.every(s=>[9,10,18].includes(s.sev))){const g=fade(all,ticks[l.id],w);if(focus===l.id)top+=g;else under+=g;continue}
     // The line starts faded (problems-only view) or untouched (full colours); affected stretches are repainted
     // in the alert colour. Where TfL names no stretch, the whole line is marked. Closures are drawn last, on top.
     const col=COL[l.id],tk=ticks[l.id]||[];
     let g=faint?fade(all,tk,w):'',reduced='',severe='',closed='';
     if(focus===l.id&&!faint)g+=`<path d="${all}" stroke="${col}" stroke-width="${w}"/>`;
-    const issues=ss.filter(s=>!(faint&&[9,10,18].includes(s.sev))&&s.cat!=='good'&&!s.trains);
-    for(const s of issues){
-      const td=s.found?s.paths.map(d).join(''):all;
-      if(s.closure)closed+=closedStyle(td,w);
-      else if(s.cat==='severe')severe+=severeStyle(td,w);
-      else reduced+=reducedStyle(td,w);
+    const paint=(kind,td)=>{
+      if(kind==='closed')closed+=closedStyle(td,w);
+      else if(kind==='severe')severe+=severeStyle(td,w);
+      else if(kind!=='minor'||!faint)reduced+=reducedStyle(td,w)};   // problems-only view leaves minor delays grey
+    for(const s of ss){
+      if(s.cat==='good'||s.trains)continue;
+      if(s.rest||!s.found)paint(baseKind(s),all);
+      for(const p of s.paths)paint(p.kind||baseKind(s),d(p));
     }
     g+=reduced+severe+closed;
     if(focus===l.id)top+=g;else under+=g;
@@ -763,7 +780,18 @@ $('day').onchange=e=>{if(e.target.value)setMode(e.target.value)};
 // runs them through the same code as live messages, and checks the path goes through the right stations
 // and no others. Click a problem to see it on the map: magenta = path drawn, circles = stations
 // (magenta = missed or wrongly included). Also runs some tricky real-world phrasings.
+// [line, message, the stations each section must pass, the status each of those sections must be drawn in (optional)]
 const PHRASES=[
+  ['district',"District Line: No service between East Ham and Barking eastbound only and between Upney and East Ham westbound only due to planned engineering work. NO SERVICE between Earl's Court and Kensington (Olympia) due to our amended Christmas timetable. MINOR DELAYS between Earl's Court and Ealing Broadway/Richmond while we help a person ill on a train at Earl's Court and between Earl's Court and Wimbledon due to train cancellations. GOOD SERVICE on the rest of the line.",
+    [['East Ham','Barking'],["Earl's Court",'Kensington (Olympia)'],["Earl's Court",'Hammersmith','Ealing Broadway'],["Earl's Court",'Hammersmith','Richmond'],["Earl's Court",'Wimbledon']],['closed','closed','minor','minor','minor']],
+  ['metropolitan','Metropolitan Line: No service between Harrow-on-the-Hill and Uxbridge while we remove a tree from the track. Tickets are being accepted on London Buses. MINOR DELAYS between Watford and Moor Park due to train cancellations. GOOD SERVICE on the rest of line.',
+    [['Harrow-on-the-Hill','Rayners Lane','Uxbridge'],['Watford','Croxley','Moor Park']],['closed','minor']],
+  ['elizabeth','ELIZABETH LINE: Sunday 27 to Wednesday 30 December, no service between Paddington and Heathrow (all terminals) / Reading. Use GWR services between Slough and Reading. Use PICCADILLY LINE services between Central London and Heathrow, and between Heathrow terminals.',
+    [['Paddington','Hayes & Harlington','Heathrow Terminal 4'],['Paddington','Hayes & Harlington','Heathrow Terminal 5'],['Paddington','Hayes & Harlington','Slough','Reading']],['closed','closed','closed']],
+  ['victoria','Severe delays between Brixton and Victoria and no service between Seven Sisters and Walthamstow Central due to a test.',
+    [['Brixton','Stockwell','Victoria'],['Seven Sisters','Blackhorse Road','Walthamstow Central']],['severe','closed']],
+  ['jubilee','The line between Stanmore and Wembley Park is suspended. A reduced service operates between Waterloo and Stratford.',
+    [['Stanmore','Kingsbury','Wembley Park'],['Waterloo','North Greenwich','Stratford']],['closed','reduced']],
   ['dlr','DOCKLANDS LIGHT RAILWAY: Sunday 17 January, no service between West India Quay, Poplar and Stratford. Use local London Buses services.',
     [['West India Quay','Poplar'],['Poplar','Pudding Mill Lane','Stratford']]],
   ['hammersmith-city','HAMMERSMITH & CITY LINE: Sunday 14 February, no service between Liverpool Street and Barking. There will also be no DISTRICT LINE service between East Ham and Barking / Upney. c2c services operate between Fenchurch Street, Limehouse, West Ham, Barking and Upminster on other days (no trains to/from Liverpool Street). Replacement bus service DL7 operates between East Ham, Barking and Upney.',
@@ -864,7 +892,11 @@ async function selfTest(){
   }
   for(const s of await Promise.all(lines.map(l=>lineStations(l.id))))for(const x of s?.stations||[])stnKeys.add(nkey(x.name));
   await Promise.all(PHRASES.flatMap(([id,text])=>net[id]?[...(sectionsFromText(id,text).miss||[])].filter(x=>!stnKeys.has(nkey(x))).map(tflKnows):[]));
-  for(const[id,text,groups]of PHRASES)if(net[id])check(id,text,groups.map(g=>[g]));
+  for(const[id,text,groups,kinds]of PHRASES)if(net[id]){check(id,text,groups.map(g=>[g]));
+    // and drawn in the right status: every section through these stations, not just one of them
+    const paths=sectionsFromText(id,text);
+    (kinds||[]).forEach((want,i)=>{const pts=groups[i].map(n=>linePt(n,id)).filter(Boolean),on=paths.filter(P=>pts.every(p=>nearRaw(p,[P])<TOL));
+      if(!on.length||on.some(P=>P.kind!==want))report(id,`${groups[i][0]} to ${groups[i].at(-1)} should be ${want}, is ${on.map(P=>P.kind).join('/')||'not drawn'}`,text,on)})}
   for(let i=0;i<plan.length;i++){const[id,seg,lineSt,via,alts]=plan[i];
     if(stopOn(seg[0],id)&&stopOn(seg.at(-1),id))check(id,`Severe delays between ${seg[0]} and ${seg.at(-1)}${via?' via '+via:''} due to a test.`,[alts.length?alts:[seg]],lineSt);
     if(i%15===0)await tick(`${i} of ${plan.length} stretches checked · ${fails.length} problems`)}
