@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- Tube Surf V1.06 · 2026-12-28 · first load waits for the station list before warning (no false Moorgate/Upney warnings) -->
+<meta name="tubesurf-version" content="V1.06">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tube Surf</title>
+<meta name="description" content="Personal live status overlay for the official TfL Tube map. Closed sections are greyed out, delays are highlighted.">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: calm, factual transport information; status first.
+IDEA: the official Tube map, loaded fresh from TfL, with live status painted over it.
+PICTURE: the map itself; closed track whited out and dotted grey, delays glow amber.
+COLOUR and TYPE: white map, deep blue header, status chips; Public Sans.
+LAYOUT: map fills the screen, status board on the right (bottom sheet on phones).
+*/
+/* Everything lives in #tubesurf, a layer pinned over the whole window. That makes it full screen on its own
+   and also when pasted into a site builder page (e.g. a Weebly embed), and keeps these styles off the host page. */
+#tubesurf{color-scheme:light dark;--bg:light-dark(#fff,#111317);--ink:light-dark(#111,#eceef2);--mute:light-dark(#5d6470,#9aa1ad);--line:light-dark(#e3e5ea,#2a2e36);--panel:light-dark(#f6f7f9,#181b21);--head:#0019a8;--amber:#f5a300;--red:#dc241f}
+#tubesurf,#tubesurf *{box-sizing:border-box;min-width:0}
+#tubesurf header,#tubesurf main,#tubesurf aside,#tubesurf h1,#tubesurf h2,#tubesurf h3,#tubesurf p{float:none;width:auto;height:auto;max-width:none;max-height:none;min-height:0;position:static;border-radius:0;box-shadow:none}
+html:has(#tubesurf),html:has(#tubesurf) body{overflow:hidden}
+#tubesurf{position:fixed;inset:0;z-index:2147483000;margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Public Sans",system-ui,sans-serif;text-align:left;letter-spacing:normal;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+#tubesurf header{background:var(--head);color:#fff;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0}
+#tubesurf h1{font:inherit;font-size:19px;line-height:1.2;color:inherit;margin:0;padding:0;font-weight:800;letter-spacing:-.01em;display:flex;align-items:center;gap:10px}
+#tubesurf h1 i{width:12px;height:12px;border-radius:50%;background:#3ddc84;box-shadow:0 0 0 4px #3ddc8444;display:inline-block}
+.when{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.when button,.when input{font:inherit;font-size:14px;border:1px solid #ffffff66;background:transparent;color:#fff;border-radius:999px;padding:7px 13px;min-height:36px;cursor:pointer}
+.when input{border-radius:8px;padding:5px 8px;color-scheme:dark}
+.when button[aria-pressed=true]{background:#fff;color:var(--head);font-weight:700}
+#tubesurf button:focus-visible,#tubesurf input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.stamp{margin-left:auto;font-size:13px;opacity:.85;white-space:nowrap}
+#tubesurf main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0;margin:0;padding:0}
+.map{position:relative;overflow:hidden;overflow:clip;touch-action:none;cursor:grab;background:#e9eaec}
+.map.drag{cursor:grabbing}
+#world,#world2{position:absolute;left:0;top:0;transform-origin:0 0}
+#world{background:#fff;box-shadow:0 2px 24px #0003}
+#world2{pointer-events:none}
+#world canvas,#world svg,#world2 svg{position:absolute;left:0;top:0}
+/* the sharp close-up sits outside the scaled layers, one canvas pixel per screen pixel */
+#detail{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;display:none}
+#ov{pointer-events:none;overflow:visible}
+.zoom{position:absolute;left:12px;top:12px;display:grid;gap:6px}
+.zoom button{width:40px;height:40px;border-radius:10px;border:1px solid #d5d7dc;background:#fff;color:#111;font:700 18px/1 inherit;cursor:pointer;box-shadow:0 1px 4px #0002}
+.views{position:absolute;right:12px;top:12px;display:grid;gap:6px;justify-items:end}
+.viewbtn:disabled{opacity:.45;cursor:default}
+.plain #ov,.plain .legend{display:none}
+.viewbtn{min-height:40px;padding:8px 14px 8px 12px;border-radius:999px;border:1px solid #d5d7dc;background:#fff;color:#111;font:600 14px/1.2 inherit;cursor:pointer;box-shadow:0 1px 4px #0002;display:flex;align-items:center;gap:8px}
+.viewbtn::before{content:"";flex:none;width:30px;height:18px;border-radius:9px;background:radial-gradient(circle at 9px 50%,#fff 6px,transparent 6.5px),#b9bdc4}
+.viewbtn[aria-pressed=true]::before{background:radial-gradient(circle at 21px 50%,#fff 6px,transparent 6.5px),#0019a8}
+.legend .fo{display:none}.faint .legend .fo{display:flex}.faint .legend .fu{display:none}
+.legend{position:absolute;right:12px;bottom:12px;background:#fffffff2;color:#111;border:1px solid #d5d7dc;border-radius:12px;font-size:13px;box-shadow:0 1px 4px #0002;max-width:calc(100% - 24px)}
+.legend summary{cursor:pointer;font-weight:700;padding:0 14px;min-height:40px;display:flex;align-items:center;gap:8px;list-style:none;user-select:none}
+.legend summary::-webkit-details-marker{display:none}
+.legend summary::after{content:"";width:7px;height:7px;border:solid #111;border-width:0 2px 2px 0;transform:rotate(-135deg) translate(-2px,-1px);margin-left:auto}
+.legend[open] summary::after{transform:rotate(45deg) translate(-2px,-2px)}
+.legend .lg{display:grid;gap:5px;padding:0 14px 10px;max-height:calc(var(--mh,60vh) - 60px);overflow:auto}
+.legend span{display:flex;align-items:center;gap:8px}.legend b{font-weight:400}
+.legend svg{width:34px;height:12px;flex:none}
+.msg{position:absolute;inset:0;display:grid;place-items:center;font-weight:600;color:#5d6470;pointer-events:none;text-align:center;padding:20px}
+#tubesurf aside{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:14px 14px 40px;padding-bottom:max(40px,env(safe-area-inset-bottom))}
+#tubesurf aside h2{font:inherit;font-weight:700;font-size:15px;color:inherit;margin:4px 2px 10px;padding:0;display:flex;justify-content:space-between;gap:8px}
+#tubesurf aside h2 small{font-weight:400;color:var(--mute)}
+.ln{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-left:8px solid var(--c);border-radius:8px;padding:9px 11px;margin-bottom:7px;cursor:pointer}
+.ln[aria-pressed=true]{outline:2px solid var(--ink)}
+.ln b{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ln em{font-style:normal;font-size:13px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.s-good em{background:light-dark(#e6f4ea,#173222);color:light-dark(#11612b,#8fd6a5)}
+.s-minor em{background:#fff1cc;color:#6b4800}
+.s-severe em{background:#fde2e1;color:#9b1712}
+.s-part em,.s-closed em{background:var(--ink);color:var(--bg)}
+.ln p{margin:6px 0 0;font-size:13px;color:var(--mute);display:none}
+.ln[aria-pressed=true] p{display:block}
+.ln p time{display:block;font-weight:700;color:var(--ink)}
+.ln .warn{display:block;margin-top:5px;font-style:normal;color:light-dark(#8a4b00,#ffc266)}
+.ln .rep{display:inline-block;margin-top:6px;font-size:12px;font-weight:700;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--panel)}
+#tubesurf .ver{font-size:11px;color:var(--mute);text-align:center;margin:14px 0 0}
+#tubesurf .stamp.old{color:light-dark(#8a4b00,#ffc266);font-weight:700}
+.map.stale #world2,.map.stale #detail,.map.stale #world{opacity:.45;transition:opacity .3s}
+.stn{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.stn h3{margin:0 0 4px;font-size:16px}
+.stn p{margin:6px 0 0;font-size:13px}
+.closed{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-left:8px solid #dc241f;border-radius:8px;padding:9px 11px;margin-bottom:7px;cursor:pointer}
+.closed b{display:block}.closed em{font-style:normal;font-size:13px;color:#dc241f;font-weight:700;margin-left:6px}
+.closed p{margin:6px 0 0;font-size:13px;color:var(--mute)}
+.stn .x{float:right;border:0;background:none;color:var(--ink);font-size:20px;cursor:pointer;min-width:32px}
+.note{font-size:12px;color:var(--mute);margin:14px 2px 0}
+.note a{color:inherit}
+@media(max-width:760px){
+ #tubesurf main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 40%}
+ #tubesurf aside{border-left:0;border-top:1px solid var(--line);padding:12px 12px max(32px,env(safe-area-inset-bottom))}
+ #tubesurf header{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));gap:8px 12px}
+ #tubesurf h1{font-size:17px;flex:1}
+ .stamp{font-size:12px}
+ .when{order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:0 12px;width:calc(100% + 24px)}
+ .when::-webkit-scrollbar{display:none}
+ .when button,.when input{flex:none;font-size:13px;padding:6px 12px}
+ .zoom,.views{top:10px}.zoom{left:10px}.views{right:10px;gap:5px}
+ .zoom button{width:38px;height:38px}
+ .viewbtn{min-height:36px;padding:6px 12px 6px 9px;font-size:13px}
+ .viewbtn::before{width:26px;height:16px;background:radial-gradient(circle at 8px 50%,#fff 5px,transparent 5.5px),#b9bdc4}
+ .viewbtn[aria-pressed=true]::before{background:radial-gradient(circle at 18px 50%,#fff 5px,transparent 5.5px),#0019a8}
+ .legend{right:10px;bottom:10px;font-size:12.5px}
+ .legend summary{min-height:38px}
+}
+#selftest{position:absolute;left:8px;bottom:8px;z-index:5;width:min(480px,calc(100% - 16px));max-height:45%;overflow:auto;background:#fff;color:#111;border:2px solid #f0f;border-radius:10px;padding:8px 10px;font-size:12.5px;box-shadow:0 2px 10px #0003}
+#selftest button{font:inherit;margin:4px 4px 0 0}#selftest ol{margin:6px 0 0;padding-left:22px}#selftest li{cursor:pointer;padding:2px 0}#selftest li:hover{color:#a0a}
+#stv{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+@media(prefers-reduced-motion:no-preference){.pulse{animation:p 1.6s step-end infinite}@keyframes p{0%{opacity:1}70%{opacity:.1}}}
+</style>
+</head>
+<body>
+<div id="tubesurf">
+<header>
+  <h1><i></i>Tube Surf</h1>
+  <div class="when" role="group" aria-label="Time period">
+    <button id="bNow" aria-pressed="true">Live now</button>
+    <button id="bToday">Rest of today</button>
+    <button id="bWknd">This weekend</button>
+    <button id="bNext">Next weekend</button>
+    <input id="day" type="date" aria-label="Pick a date up to six months ahead">
+  </div>
+  <div class="stamp" id="stamp">Loading…</div>
+</header>
+<main>
+  <div class="map" id="map">
+    <div id="world"><canvas id="base"></canvas></div><canvas id="detail"></canvas><div id="world2"><svg id="ov"></svg></div>
+    <div class="msg" id="msg">Loading the official Tube map from TfL…</div>
+    <div class="views">
+      <button id="bShow" class="viewbtn" aria-pressed="true">Status</button>
+      <button id="bView" class="viewbtn" aria-pressed="true">Problems only</button>
+      <button id="bZones" class="viewbtn" aria-pressed="false">Zones</button>
+    </div>
+    <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show whole map" style="font-size:13px">All</button></div>
+    <details class="legend" id="legend"><summary>Key</summary><div class="lg">
+      <span class="fo"><svg viewbox="0 0 34 12"><path d="M2 6H32" stroke="#d3d6db" stroke-width="3"/></svg>Good service / minor delays</span>
+      <span><svg viewbox="0 0 34 12"><path d="M1 6H33" stroke="#c9d27f" stroke-width="4"/></svg><b class="fo">Reduced service</b><b class="fu">Minor delays / reduced</b></span>
+      <span><svg viewbox="0 0 34 12"><path d="M1 6H33" stroke="#111" stroke-width="6"/><path d="M1 6H33" stroke="#ffe600" stroke-width="3.2" class="pulse"/></svg>Severe delays (flashing)</span>
+      <span><svg viewbox="0 0 34 12"><path d="M1 6H33" stroke="#e1251b" stroke-width="5"/><path d="M1 6H33" stroke="#111" stroke-width="2.4" stroke-dasharray="4 4" class="pulse"/></svg>Closed / not running (flashing)</span>
+      <span><svg viewbox="0 0 34 12"><circle cx="17" cy="6" r="4.2" fill="#fff" stroke="#dc241f" stroke-width="2"/><path d="M14.5 3.5l5 5m0-5l-5 5" stroke="#dc241f" stroke-width="1.6" class="pulse"/></svg>Station closed (flashing)</span>
+    </div></details>
+  </div>
+  <aside>
+    <div id="stnBox"></div>
+    <div id="closedBox"></div>
+    <h2>Line status <small id="period">now</small></h2>
+    <div id="list"></div>
+    <p class="ver" id="ver"></p>
+    <p class="note">Personal, unofficial tool. The map is the official TfL Tube map, loaded directly from <a href="https://content.tfl.gov.uk/standard-tube-map.pdf" target="_blank" rel="noopener">tfl.gov.uk</a> each visit (© Transport for London, for personal use only). Status from the <a href="https://api.tfl.gov.uk" target="_blank" rel="noopener">TfL Unified API</a>; live view refreshes every 2 minutes. Closed sections are worked out from TfL's text and may be approximate. Tap a station name or a station-closed marker for its notices.</p>
+  </aside>
+</main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+{
+const API='https://api.tfl.gov.uk', MODES='tube,dlr,overground,elizabeth-line';
+const MAP_PDF='https://content.tfl.gov.uk/standard-tube-map.pdf';
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// Line colours as drawn in the official PDF (plus panel colours)
+const PDFCOL={'#f63119':'central','#bd5d16':'bakerloo','#ffcb35':'circle','#137c3c':'district','#f79cb3':'hammersmith-city','#70888e':'jubilee','#872054':'metropolitan','#2c2e35':'northern','#102a90':'piccadilly','#0a3797':'piccadilly','#11a7e0':'victoria','#1caae1':'victoria','#80d5bf':'waterloo-city','#6bcfb3':'waterloo-city','#15b8ad':'dlr','#5946a4':'elizabeth','#4c6366':'liberty','#ffa32b':'lioness','#088ecc':'mildmay','#59c274':'suffragette','#b43983':'weaver','#ff2e24':'windrush'};
+const COL={central:'#f63119',bakerloo:'#bd5d16',circle:'#ffcb35',district:'#137c3c','hammersmith-city':'#f79cb3',jubilee:'#70888e',metropolitan:'#872054',northern:'#2c2e35',piccadilly:'#102a90',victoria:'#11a7e0','waterloo-city':'#80d5bf',dlr:'#15b8ad',elizabeth:'#5946a4',liberty:'#4c6366',lioness:'#ffa32b',mildmay:'#088ecc',suffragette:'#59c274',weaver:'#b43983',windrush:'#ff2e24'};
+const VERSION='V1.06';
+const CAT=s=>[10,18].includes(s)?'good':[1,2,4,16,20].includes(s)?'closed':[3,5,11].includes(s)?'part':[6,8,15].includes(s)?'severe':'minor';
+const RANK={good:0,minor:1,severe:2,part:3,closed:4};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const fmt=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const clean=n=>String(n||'').replace(/\s+(Underground|DLR|Rail|Elizabeth line|Overground)\s+Station$/i,'').replace(/\s+Station$/i,'').replace(/ \(London\)/,'');
+const nkey=n=>clean(n).toLowerCase().replace(/\bheathrow airport\b/,'heathrow').replace(/[’`]/g,"'").replace(/\(.*?\)/g,'').replace(/&/g,'and').replace(/\bst\b\.?/g,'st').replace(/[^a-z0-9]/g,'').replace(/^kingscrossandstpancrasinternational$/,'kingscrossstpancras');
+const getJSON=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status+' '+u);return r.json()};
+
+let lines=[], status={}, closedStations=[], stnNotes={}, focus=null, mode='now', timer=null;
+let page, PW=0, PH=0, net={}, thin=[], ticks={}, rings=[], otherPolys=[], labels=new Map(), labelList=[];
+// Thameslink and trams: not covered by the status feed, so faded in the problems-only view
+const OTHERCOL=['#de89b2','#70c047','#75c447'];
+let faint=true;try{faint=localStorage.getItem('tube-view')!=='full'}catch(e){}
+const world=$('world'),world2=$('world2'),mapEl=$('map'),ov=$('ov');
+
+/* ---------- read the PDF: line strokes and station labels ---------- */
+function walk(ol,vp){
+  const O=pdfjsLib.OPS,mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  const hex=(r,g,b)=>typeof r==='string'?r.toLowerCase():'#'+[r,g,b].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+  let st={m:vp.transform.slice(),stroke:'#000000',fill:'#000000',lw:1};const stack=[],out=[];let path=null;
+  const T=(x,y)=>{const m=st.m;return[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]]};
+  // small round shapes = interchange station circles
+  const grabRings=pa=>{if(pa)for(const p of pa){if(!p||!p.curved||p.length<8)continue;const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);
+    if(w>2.5&&w<9&&Math.abs(w-h)<1)rings.push([(Math.max(...xs)+Math.min(...xs))/2,(Math.max(...ys)+Math.min(...ys))/2,w/2])}};
+  const bez=(p0,p1,p2,p3,arr)=>{for(let t=1/8;t<=1.001;t+=1/8){const u=1-t;arr.push([u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]])}};
+  for(let i=0;i<ol.fnArray.length;i++){
+    const f=ol.fnArray[i],a=ol.argsArray[i];
+    if(f===O.save||f===O.paintFormXObjectBegin){stack.push({...st,m:st.m.slice()});if(f===O.paintFormXObjectBegin&&a[0])st.m=mul(st.m,a[0])}
+    else if(f===O.restore||f===O.paintFormXObjectEnd)st=stack.pop()||st;
+    else if(f===O.transform)st.m=mul(st.m,a);
+    else if(f===O.setStrokeRGBColor)st.stroke=hex(...a);
+    else if(f===O.setLineWidth)st.lw=a[0];
+    else if(f===O.setGState){for(const[k,v]of a[0])if(k==='LW')st.lw=v}
+    else if(f===O.constructPath){
+      const ops=a[0],c=a[1];let k=0,cur=null;path=path||[];
+      for(const op of ops){
+        if(op===O.moveTo){cur=[T(c[k],c[k+1])];path.push(cur);k+=2}
+        else if(op===O.lineTo){cur.push(T(c[k],c[k+1]));k+=2}
+        else if(op===O.curveTo){cur.curved=true;bez(cur.at(-1),T(c[k],c[k+1]),T(c[k+2],c[k+3]),T(c[k+4],c[k+5]),cur);k+=6}
+        else if(op===O.curveTo2){cur.curved=true;bez(cur.at(-1),cur.at(-1),T(c[k],c[k+1]),T(c[k+2],c[k+3]),cur);k+=4}
+        else if(op===O.curveTo3){cur.curved=true;const e=T(c[k+2],c[k+3]);bez(cur.at(-1),T(c[k],c[k+1]),e,e,cur);k+=4}
+        else if(op===O.rectangle){const x=c[k],y=c[k+1],w=c[k+2],h=c[k+3];cur=null;path.push(Object.assign([T(x,y),T(x+w,y),T(x+w,y+h),T(x,y+h)],{rect:true}));k+=4}
+      }}
+    else if(f===O.stroke||f===O.closeStroke){
+      grabRings(path);
+      const id=PDFCOL[st.stroke],lw=st.lw*Math.hypot(st.m[0],st.m[1]);
+      if(id&&path&&lw>1.2&&lw<2.6)for(const p of path)if(p&&p.length>1&&!p.rect)out.push({id,lw,pts:p});
+      if(OTHERCOL.includes(st.stroke)&&path&&lw>1.2&&lw<2.6)for(const p of path)if(p&&p.length>1&&!p.rect)otherPolys.push({lw,pts:p});
+      if(id&&path&&lw<=1)for(const p of path)if(p&&p.length>1&&Math.hypot(p.at(-1)[0]-p[0][0],p.at(-1)[1]-p[0][1])>15)thin.push({id,pts:p}); // the cable car's cable
+      path=null}
+    else if(f===O.setFillRGBColor)st.fill=hex(...a);
+    else if(f===O.fill||f===O.eoFill||f===O.fillStroke||f===O.eoFillStroke){
+      // small filled shapes in a line colour = that line's station ticks
+      grabRings(path);
+      const id=PDFCOL[st.fill]||(OTHERCOL.includes(st.fill)?'other':null);
+      if(id&&path)for(const p of path){if(!p||p.length<3)continue;const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]);
+        if(Math.max(...xs)-Math.min(...xs)<8&&Math.max(...ys)-Math.min(...ys)<8)(ticks[id]??=[]).push(p)}
+      path=null}
+    else if(f===O.endPath)path=null;
+  }
+  return out;
+}
+function buildNet(strokes){
+  // per line: dense vertices (<=2 units apart) + adjacency, with branch ends joined to the nearest vertex
+  for(const s of strokes){
+    const n=net[s.id]??={id:s.id,lw:s.lw,polys:[],v:[],adj:[]};n.lw=Math.min(n.lw,s.lw);
+    const dense=[s.pts[0]];
+    for(let i=1;i<s.pts.length;i++){const a=dense.at(-1),b=s.pts[i],d=Math.hypot(b[0]-a[0],b[1]-a[1]),k=Math.ceil(d/2);
+      for(let j=1;j<=k;j++)dense.push([a[0]+(b[0]-a[0])*j/k,a[1]+(b[1]-a[1])*j/k])}
+    n.polys.push(dense);
+  }
+  for(const n of Object.values(net)){
+    // drop short isolated strokes (e.g. the cable car shares the Central line's red)
+    const near=(p,q)=>q.some(v=>Math.hypot(v[0]-p[0],v[1]-p[1])<2.6);
+    const len=p=>p.reduce((s,q,i)=>i?s+Math.hypot(q[0]-p[i-1][0],q[1]-p[i-1][1]):0,0);
+    const segD=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(a[0]+t*dx-p[0],a[1]+t*dy-p[1])};
+    const drop=p=>{otherPolys.push({lw:n.lw,pts:p});return false};
+    n.polys=n.polys.filter(p=>{const m=p[p.length>>1];return!thin.some(t=>t.id===n.id&&t.pts.some((q,i)=>i&&segD(m,t.pts[i-1],q)<2))||drop(p)});
+    if(n.polys.length>1){const all=n.polys;n.polys=all.filter((p,i)=>len(p)>=40||all.some((o,j)=>j!==i&&(near(p[0],o)||near(p.at(-1),o)||near(o[0],p)||near(o.at(-1),p)))||drop(p))}
+    const ends=[];
+    n.polys.forEach((p,pi)=>{const base=n.v.length;p.forEach((q,i)=>{n.v.push(q);n.adj.push([]);if(i){link(n,base+i-1,base+i)}});ends.push([base,pi],[base+p.length-1,pi])});
+    n.poly=[];n.polys.forEach((p,pi)=>p.forEach(()=>n.poly.push(pi)));
+    // join each line end to every other piece it touches (at a three-way junction there are two)
+    for(const[e,pi]of ends){const[x,y]=n.v[e],best=new Map();
+      n.v.forEach((q,j)=>{if(n.poly[j]===pi)return;const d=Math.hypot(q[0]-x,q[1]-y);if(d<2.6){const b=best.get(n.poly[j]);if(!b||d<b[1])best.set(n.poly[j],[j,d])}});
+      for(const[j]of best.values())link(n,e,j)}
+    // The map stops a line at the edge of an interchange circle and restarts it on the far side, and
+    // draws parallel tracks of one line through the same circle (Weaver at Hackney Downs).
+    // Join each piece of line that touches a circle through the circle's centre, so routes can pass through
+    // or change track there.
+    const endSet=new Set(ends.map(e=>e[0])),seenR=new Set(),nv=n.v.length;
+    for(const r of rings){const k=Math.round(r[0])+','+Math.round(r[1]);if(seenR.has(k))continue;
+      const touch=new Map();   // poly -> [vertex, distance]
+      for(let j=0;j<nv;j++){const q=n.v[j],d=Math.hypot(r[0]-q[0],r[1]-q[1]);
+        if(d>(endSet.has(j)?r[2]+2.5:r[2]+.5))continue;const t=touch.get(n.poly[j]);if(!t||d<t[1])touch.set(n.poly[j],[j,d])}
+      if(!touch.size)continue;seenR.add(k);
+      const h=n.v.length;n.v.push([r[0],r[1]]);n.adj.push([]);n.poly.push(-1);
+      for(const[j]of touch.values())link(n,j,h)}
+    // a station drawn as a pair of joined circles, one per track: link the pair
+    for(let a=nv;a<n.v.length;a++)for(let b=a+1;b<n.v.length;b++)
+      if(Math.hypot(n.v[a][0]-n.v[b][0],n.v[a][1]-n.v[b][1])<8.5)link(n,a,b);
+  }
+  function link(n,a,b){const d=Math.hypot(n.v[a][0]-n.v[b][0],n.v[a][1]-n.v[b][1])||.01;n.adj[a].push([b,d]);n.adj[b].push([a,d])}
+}
+function buildLabels(tc,vp){
+  const it=tc.items.filter(i=>i.str.trim()).map(i=>{const t=pdfjsLib.Util.transform(vp.transform,i.transform),h=Math.hypot(i.transform[2],i.transform[3]);return{s:i.str.trim(),x:t[4],y:t[5],w:i.width,h}});
+  const sm=it.filter(i=>i.h>3&&i.h<5.5);
+  for(let i=0;i<sm.length;i++){
+    let txt='',bb=null;
+    for(let j=i;j<Math.min(i+3,sm.length);j++){
+      const a=sm[j];if(j>i){const p=sm[j-1];if(a.y-p.y<2||a.y-p.y>7||Math.abs((a.x+a.w/2)-(p.x+p.w/2))>30)break}
+      txt+=(txt?' ':'')+a.s;const b=[a.x,a.y-a.h,a.x+a.w,a.y+1];bb=bb?[Math.min(bb[0],b[0]),Math.min(bb[1],b[1]),Math.max(bb[2],b[2]),Math.max(bb[3],b[3])]:b;
+      const k=nkey(txt.replace(/-\s+/g,'-'));(labels.get(k)||labels.set(k,[]).get(k)).push({bb:bb.slice(),name:txt.replace(/-\s+/g,'-')});
+      if(j===i||true)labelList.push({bb:bb.slice(),name:txt.replace(/-\s+/g,'-'),k});
+    }
+  }
+  // two-line names whose halves aren't next to each other in the PDF (e.g. "Liverpool / Street")
+  for(const a of sm)for(const b of sm){const dy=b.y-a.y;if(a===b||dy<2||dy>7||Math.abs(b.x-a.x)>3&&Math.abs((a.x+a.w/2)-(b.x+b.w/2))>4)continue;
+    const name=(a.s+' '+b.s).replace(/-\s+/g,'-'),k=nkey(name),bb=[Math.min(a.x,b.x),a.y-a.h,Math.max(a.x+a.w,b.x+b.w),b.y+1],L=labels.get(k)||labels.set(k,[]).get(k);
+    if(!L.some(l=>Math.abs(l.bb[0]-bb[0])<1&&Math.abs(l.bb[1]-bb[1])<1)){L.push({bb,name});labelList.push({bb,name,k})}}
+}
+const boxDist=(bb,x,y)=>Math.hypot(Math.max(bb[0]-x,0,x-bb[2]),Math.max(bb[1]-y,0,y-bb[3]));
+function anchor(name,lineId,max=16){
+  const L=labels.get(nkey(name));if(!L)return null;
+  const ids=lineId?[lineId]:Object.keys(net);let best=null;
+  for(const id of ids){const n=net[id];if(!n)continue;
+    for(const lb of L)n.v.forEach((q,j)=>{const d=boxDist(lb.bb,q[0],q[1]);if(d<max&&(!best||d<best.d))best={d,id,j,p:q}})}
+  return best;
+}
+// where a station's symbol is drawn: the tick or interchange circle closest to its name label
+// how close a line must come to a symbol for the symbol to be on that line:
+// a line goes through its interchange circles; a tick sticks out sideways from its line
+const symTol=c=>c.ring?c.p[2]+1.5:6;
+function stationPos(name,lineId,all){
+  let L=labels.get(nkey(name));if(!L)return all?[]:null;
+  // two stations can share a name (Edgware Road): given a line, use the label that's by that line
+  if(lineId&&net[lineId]&&L.length>1){const v=net[lineId].v,by=L.filter(lb=>v.some(q=>boxDist(lb.bb,q[0],q[1])<16));if(by.length)L=by}
+  // ticks are plain straight-edged shapes; anything curvy or many-sided is a glyph or icon
+  const cand=rings.map(c=>({p:c,ring:1}));
+  for(const tk of Object.values(ticks))for(const t of tk)if(!t.curved&&t.length<=6)cand.push({p:[t.reduce((s,q)=>s+q[0],0)/t.length,t.reduce((s,q)=>s+q[1],0)/t.length]});
+  let best=null;
+  // interchange circles win a near tie with a tick;
+  // a label that's only one line of a longer name ("Aldgate" in "Aldgate East", "Hampstead" in "West Hampstead") counts for less
+  const part=lb=>labelList.some(o=>o.name.length>lb.name.length&&o.bb[0]<=lb.bb[0]+.5&&o.bb[1]<=lb.bb[1]+.5&&o.bb[2]>=lb.bb[2]-.5&&o.bb[3]>=lb.bb[3]-.5&&o.k.includes(nkey(lb.name)));
+  // and a symbol that some other name sits closer to probably belongs to that station
+  const hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+  const taken=(c,raw)=>labelList.some(o=>!L.some(lb=>hit(o.bb,lb.bb))&&boxDist(o.bb,c.p[0],c.p[1])<raw-.05);
+  // given a line, prefer a symbol that's actually on it (Westferry's label sits between a DLR circle and another line's tick)
+  const onLine=lineId&&net[lineId]?c=>net[lineId].v.some(q=>Math.hypot(q[0]-c.p[0],q[1]-c.p[1])<symTol(c)):null;
+  const near=[];for(const lb of L){const pen=part(lb)?4:0;for(const c of cand){const raw=boxDist(lb.bb,c.p[0],c.p[1]);if(raw-(c.ring?c.p[2]:0)<10)near.push({c,raw,pen})}}
+  let pool=onLine&&near.some(x=>onLine(x.c))?near.filter(x=>onLine(x.c)):near;
+  // none on this line, but a circle by the name is joined to one that is (Baker Street's Bakerloo circle)
+  if(onLine&&!pool.some(x=>onLine(x.c))){const linked=[];
+    for(const x of near)if(x.c.ring)for(const r of rings){const c={p:r,ring:1},g=Math.hypot(r[0]-x.c.p[0],r[1]-x.c.p[1]);
+      if(g>3&&g<20&&onLine(c))linked.push({c,raw:x.raw+g/2,pen:x.pen})}
+    if(linked.length)pool=linked}
+  const scored=pool.map(({c,raw,pen})=>({d:raw-(c.ring?1:0)+pen+(taken(c,raw)?5:0),...c})).sort((a,b)=>a.d-b.d);
+  if(all)return scored;   // every candidate symbol, best first (used to share symbols out between a line's stations)
+  best=scored[0];
+  if(!best){const a=anchor(name,null,12);return a&&a.p}
+  if(best.ring)return best.p;
+  // a tick sticks out from the line: put the marker on the line itself
+  let snap=best.p,sd=4;
+  for(const n of Object.values(net))for(const q of n.v){const d=Math.hypot(q[0]-best.p[0],q[1]-best.p[1]);if(d<sd){sd=d;snap=q}}
+  return snap;
+}
+function route(n,a,b){
+  const dist=new Float64Array(n.v.length).fill(Infinity),prev=new Int32Array(n.v.length).fill(-1),done=new Uint8Array(n.v.length);
+  dist[a]=0;const h=[[0,a]];
+  while(h.length){h.sort((x,y)=>y[0]-x[0]);const[d,u]=h.pop();if(done[u])continue;done[u]=1;if(u===b)break;
+    for(const[v,w]of n.adj[u])if(d+w<dist[v]){dist[v]=d+w;prev[v]=u;h.push([d+w,v])}}
+  if(!isFinite(dist[b]))return null;const out=[];for(let u=b;u>=0;u=prev[u])out.push(n.v[u]);return out;
+}
+// a station's point on one line: the line's closest point to the station symbol, so sections start and end
+// at the station itself; if the symbol isn't near this line, fall back to the point nearest the name label
+const stopCache=new Map();
+function stopOn(name,id){
+  const key=id+'|'+nkey(name);if(stopCache.has(key))return stopCache.get(key);
+  const n=net[id],a=anchor(name,id);let res=a;
+  // (works even when the name label is too far from the line to anchor on, e.g. Baker Street on the Bakerloo)
+  if(n){const p=stationPos(name,id);if(p){let best=-1,bd=8;n.v.forEach((q,j)=>{const d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<bd){bd=d;best=j}});
+    if(best>=0)res={d:bd,id,j:best,p:n.v[best]}}}
+  if(!res&&n){if(!lineSeqs.has(id))return null;   // can't try the fallback yet: don't remember the failure
+    if(!resolving.has(key)){resolving.add(key);res=byNeighbours(name,id);resolving.delete(key)}}
+  stopCache.set(key,res);return res;
+}
+// At some big interchanges the line's own symbol is far from where the name is printed (King's Cross St Pancras
+// and Liverpool Street on the Circle, H&C and Metropolitan; Paddington on the Bakerloo). The line certainly runs
+// between the station's two neighbours, so take that stretch and use its point nearest the station's symbols.
+const resolving=new Set();
+function byNeighbours(name,id){
+  const n=net[id],k=nkey(name),near=(stationPos(name,id,true)||[]).map(c=>c.p);
+  for(const l of labels.get(k)||[])near.push([(l.bb[0]+l.bb[2])/2,(l.bb[1]+l.bb[3])/2]);
+  if(!near.length)return null;let best=null;
+  for(const seq of lineSeqs.get(id)||[]){const i=seq.findIndex(x=>nkey(x)===k);if(i<1||i>=seq.length-1)continue;
+    let a=null,b=null;for(let x=i-1;x>=0&&!a;x--)a=stopOn(seq[x],id);for(let x=i+1;x<seq.length&&!b;x++)b=stopOn(seq[x],id);
+    if(!a||!b)continue;const r=route(n,a.j,b.j);if(!r)continue;
+    for(const q of r)for(const c of near){const d=Math.hypot(q[0]-c[0],q[1]-c[1]);if(!best||d<best.d)best={d,id,j:n.v.indexOf(q),p:q}}}
+  return best&&best.d<30?best:null;
+}
+// Share a line's station symbols out between its stations (TfL's list), one symbol each, best fits first.
+// Settles labels that sit nearer a neighbour's symbol, e.g. "Gloucester Road" is closer to South
+// Kensington's circle than to its own tick on the District/Circle.
+const assigned=new Set(),seqCache=new Map(),lineKeys=new Map(),lineSeqs=new Map();
+// A name the parser couldn't place is worth a warning only if it's one of this line's own stations (a real
+// mismatch) or a name unknown everywhere. Not a station on another line that the message mentions in passing
+// ("no GWR services between Paddington and Greenford"), and not an area ("Central London").
+const NOT_STATIONS=new Set(['centrallondon','london','westend','thecity','cityoflondon','eastlondon','westlondon','northlondon','southlondon']);
+const placeKnown=new Map(),placeAsk=new Map();
+function tflKnows(name){const k=nkey(name);
+  if(!placeAsk.has(k))placeAsk.set(k,getJSON(`${API}/StopPoint/Search/${encodeURIComponent(name)}?modes=${MODES}&maxResults=1`)
+    .then(r=>placeKnown.set(k,(r.matches||[]).length>0),()=>placeKnown.set(k,true)));
+  return placeAsk.get(k)}
+function worthFlag(id,name){const k=nkey(name);if(!k||NOT_STATIONS.has(k))return false;
+  const own=lineKeys.get(id);if(own&&own.has(k))return true;return!stnKeys.has(k)}
+// every real station name (TfL's lists for all lines), so a tap on stacked names like "Arsenal / Holloway Road /
+// Caledonian Road" picks "Holloway Road", not a made-up "Holloway Road Caledonian"
+const stnKeys=new Set();let stnKeysAsked=false;
+function loadStationNames(){if(stnKeysAsked||!lines.length)return;stnKeysAsked=true;
+  for(const l of lines)lineStations(l.id).then(s=>{if(s)for(const x of s.stations||[])stnKeys.add(nkey(x.name))})}
+// the station name under a tap: among the names within reach, a real station beats a run of words glued from
+// neighbouring labels; then the nearest; then the longest ("Liverpool Street" over "Liverpool")
+function pickLabel(x,y){
+  const near=[];let min=Infinity;
+  for(const lb of labelList){const d=boxDist(lb.bb,x,y);if(d<2.5){near.push({d,lb});min=Math.min(min,d)}}
+  const real=lb=>stnKeys.has(lb.k)||!!stnNotes[lb.k]||closedStations.some(c=>nkey(c.name)===lb.k);
+  let best=null;
+  for(const c of near){if(c.d>min+1)continue;c.r=real(c.lb);
+    const better=!best?true:c.r!==best.r?c.r:c.d<best.d||(c.d===best.d&&c.lb.name.length>best.lb.name.length);
+    if(better)best=c}
+  return best&&best.lb;
+}
+function lineStations(id){
+  if(!seqCache.has(id))seqCache.set(id,getJSON(`${API}/Line/${id}/Route/Sequence/outbound`).then(s=>{if(s){lineKeys.set(id,new Set((s.stations||[]).map(x=>nkey(x.name))));const nm=new Map((s.stations||[]).map(x=>[x.id,x.name]));lineSeqs.set(id,(s.stopPointSequences||[]).map(q=>(q.stopPoint||[]).map(x=>nm.get(x.topMostParentId)||nm.get(x.stationId)||nm.get(x.id)||x.name)))}return s}).catch(()=>null));
+  return seqCache.get(id);
+}
+function assignStops(id,names){
+  const n=net[id];if(!n||assigned.has(id))return;assigned.add(id);
+  // each station's candidate points on this line (from its nearby symbols), cheapest first
+  const opts=new Map();
+  for(const nm of new Set(names)){const o=[];
+    for(const c of stationPos(nm,id,true).slice(0,6)){
+      let best=-1,bd=symTol(c);n.v.forEach((q,j)=>{const d=Math.hypot(q[0]-c.p[0],q[1]-c.p[1]);if(d<bd){bd=d;best=j}});
+      if(best>=0&&!o.some(x=>x.j===best))o.push({cost:c.d,j:best,d:bd})}
+    if(o.length)opts.set(nm,o)}
+  const same=(a,b)=>Math.hypot(n.v[a][0]-n.v[b][0],n.v[a][1]-n.v[b][1])<1.5;
+  const owner=new Map();   // station -> chosen option
+  const holder=j=>{for(const[nm,o]of owner)if(same(o.j,j))return nm;return null};
+  // greedy, cheapest first
+  const all=[];for(const[nm,o]of opts)for(const x of o)all.push({nm,x});all.sort((a,b)=>a.x.cost-b.x.cost);
+  for(const{nm,x}of all)if(!owner.has(nm)&&!holder(x.j))owner.set(nm,x);
+  // repair: a station left without a symbol may take one from a station that has another free one
+  for(const[nm,o]of opts){if(owner.has(nm))continue;
+    for(const x of o){const h=holder(x.j);if(!h)continue;
+      const alt=opts.get(h).find(y=>!same(y.j,x.j)&&!holder(y.j));
+      if(alt){owner.set(h,alt);owner.set(nm,x);break}}}
+  for(const[nm,x]of owner)stopCache.set(id+'|'+nkey(nm),{d:x.d,id,j:x.j,p:n.v[x.j]});
+}
+async function prepareLine(id){
+  if(assigned.has(id)||!net[id])return;const s=await lineStations(id);
+  if(s)assignStops(id,s.stations.map(x=>clean(x.name)));
+}
+// TfL sometimes names a place, not a station: "between Paddington and Heathrow Airport" means the whole
+// Heathrow branch, so run to each terminal at the end of it (the path passes Terminals 2 & 3 on the way)
+const AREAS={heathrow:['Heathrow Terminal 4','Heathrow Terminal 5'],heathrowairport:['Heathrow Terminal 4','Heathrow Terminal 5'],
+  heathrowterminals:['Heathrow Terminal 4','Heathrow Terminal 5'],heathrowairportterminals:['Heathrow Terminal 4','Heathrow Terminal 5']};
+const area=s=>{const v=s.match(/^(.*?)(\s+via\s+.+)?$/i);return(AREAS[nkey(v[1])]||[v[1]]).map(x=>x+(v[2]||''))};
+// other operators, in TfL's capitals or their own spelling (not plain "Southern": TfL says "Southern platform")
+const OTHER_OPS=/\b(?:GREATER ANGLIA|Greater Anglia|GWR|GREAT WESTERN|Great Western|c2c|C2C|HEATHROW EXPRESS|Heathrow Express|SOUTHEASTERN|Southeastern|SOUTHERN|THAMESLINK|Thameslink|SOUTH WESTERN RAILWAY|South Western Railway|CHILTERN|Chiltern Railways|AVANTI|Avanti West Coast|LNER|LONDON NORTHWESTERN|London Northwestern|EUROSTAR|Eurostar)\b/;
+function sectionsFromText(id,text){
+  const n=net[id],out=[],miss=new Set();out.miss=miss;if(!n)return out;
+  // Tidy names first: "St." would end the clause at its full stop, and a short capitalised bracket is part of
+  // a station's name ("Langley (Berks)", "Edgware Road (Circle Line)"), not an aside.
+  text=String(text||'').replace(/\b(services?|trains?)\s+from\s+([A-Z][^,.;:]*?)\s+to\s+(?=[A-Z])/g,'$1 between $2 and ').replace(/\bSt\.\s*/g,'St ').replace(/\s*\(([A-Z][\w&'’.-]*(?:\s+[A-Z][\w&'’.-]*){0,2})\)/g,'');
+  // A sentence about another train company ("no GREATER ANGLIA service between Liverpool Street and Shenfield")
+  // isn't about this line: drawing it would highlight track that's open, and its stations aren't on the map.
+  // Likewise advice and what does run: "Use DISTRICT LINE services between…", "A special service operates between…"
+  text=text.split(/(?<=[.!?])\s+/).filter(x=>!OTHER_OPS.test(x)&&!/^\s*(?:please\s+)?use\b/i.test(x)&&!/\b(?:replacement|special|shuttle)\b[^.]*\b(?:operates?|runs?)\b/i.test(x)).join(' ');
+  // "between West India Quay, Poplar and Stratford": a run of stations, read as one stretch after another
+  text=text.replace(/between\s+((?:[A-Z][^,.;:]*?,\s+)+)([A-Z][^,.;:]*?)\s+and\s+([A-Z][^,.;:]*?)(?=\s*[,.;:]|\s+(?:due|while|until|on|from|because|for)\b|$)/g,(m,list,b,c)=>{
+    const st=[...list.split(/,\s+/).filter(Boolean),b,c].map(x=>x.trim());if(!st.every(x=>stopOn(x,id)))return m;
+    return'between '+st.slice(1).map((x,i)=>st[i]+' and '+x).join(' and ')});
+  // Take everything after "between" up to the end of the clause, then pair up the stations:
+  // "between A and B/C and D and E/F via G due to…" = A–B, A–C, D–E, D–F (via G).
+  const re=/between\s+([A-Za-z][^,.;:]*?)(?=\s*[,.;:(]|\s+(?:until|from|after|before|on|while|due|each|to|for|stations?|because|in|with|as|during|at|is|are|will|no|replacement|trains?|customers|please|eastbound|westbound|northbound|southbound|clockwise|anti-?clockwise|only|both)\b|$)/gi;
+  const split=s=>{const v=s.match(/^(.*?)\s+via\s+(.+)$/i);return v?{name:v[1],via:v[2].split(/\s*\/\s*/)}:{name:s,via:[]}};
+  const leg=(a,b)=>{if(!a||!b||a.j===b.j)return null;const r=route(n,a.j,b.j);return r&&r.reverse()};   // route() runs end→start
+  let m;
+  while((m=re.exec(text))){
+    const raw=m[1].split(/\s+(and|&)\s+/i),toks=[];
+    for(let i=0;i<raw.length;i+=2){const t=raw[i].replace(/^between\s+/i,'').trim();if(!t)continue;
+      // keep names that contain "and"/"&" whole: "Heathrow Terminals 2 and 3", "Elephant & Castle"
+      const prev=toks.length&&toks[toks.length-1],joined=prev&&prev.split(/\s*\/\s*/).pop()+' '+raw[i-1]+' '+t.split(/\s*\/\s*/)[0];
+      if(prev&&(/^\d+\b/.test(t)||stopOn(joined,id)))toks[toks.length-1]+=' '+raw[i-1]+' '+t;else toks.push(t)}
+    for(let i=0;i+1<toks.length;i+=2)
+      for(const A of toks[i].split(/\s*\/\s*/).flatMap(area))for(const B of toks[i+1].split(/\s*\/\s*/).flatMap(area)){
+        const pa=split(A),pb=split(B),a=stopOn(pa.name,id),b=stopOn(pb.name,id);
+        // one end found but not the other: a name the map doesn't know (both missing is usually not stations, e.g. days)
+        if(!a||!b){if(a||b)miss.add((a?pb:pa).name.trim());continue}
+        for(const v of[...pa.via,...pb.via])if(!stopOn(v,id))miss.add(v.trim());
+        // follow any "via" stations in order; if one can't be found, go direct
+        const stops=[a,...[...pa.via,...pb.via].map(v=>stopOn(v,id)).filter(Boolean),b];
+        let path=[],ok=true;
+        for(let k=0;k+1<stops.length;k++){const r=leg(stops[k],stops[k+1]);if(!r){ok=false;break}path=path.concat(path.length?r.slice(1):r)}
+        if(!ok){const r=leg(a,b);if(r)path=r;else continue}
+        if(path.length>1)out.push(path);
+      }
+  }
+  return out;
+}
+
+/* ---------- status ---------- */
+function windowFor(m){
+  const n=new Date(),d=new Date(n);
+  if(m==='today'){const e=new Date(n);e.setHours(23,59,0,0);return[n,e,'rest of today']}
+  if(m==='wknd'||m==='next'){d.setHours(0,0,0,0);const dow=d.getDay();let add=dow===6?0:dow===0?-1:6-dow;if(m==='next')add+=7;
+    d.setDate(d.getDate()+add);const e=new Date(d);e.setDate(e.getDate()+1);e.setHours(23,59,0,0);
+    return[d<n?n:d,e,(m==='next'?'next weekend ':'this weekend ')+d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})]}
+  const[y,mo,da]=m.split('-').map(Number);const s=new Date(y,mo-1,da,0,0),e=new Date(y,mo-1,da,23,59);
+  return[s,e,s.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})];
+}
+async function loadStatus(){
+  const my=++loadSeq;loading=true;
+  $('stamp').textContent='Updating…';
+  let url,label='now';
+  if(mode==='now')url=`${API}/Line/Mode/${MODES}/Status`;
+  else{const[s,e,lab]=windowFor(mode);label=lab;url=`${API}/Line/${lines.map(l=>l.id).join(',')}/Status/${fmt(s)}/to/${fmt(e)}`}
+  try{
+    const[res,dis]=await Promise.all([getJSON(url),getJSON(`${API}/StopPoint/Mode/${MODES}/Disruption`).catch(()=>[])]);
+    // lines with problems: fetch their station lists so each station gets its own symbol (cached, once per line)
+    await Promise.all(res.filter(r=>(r.lineStatuses||[]).some(s=>![10,18].includes(s.statusSeverity))).map(r=>prepareLine(r.id).catch(()=>{})));
+    if(my!==loadSeq)return;   // a newer request (e.g. another period tapped) has taken over
+    status={};closedStations=[];stnNotes={};
+    for(const r of res){
+      const seen=new Set();
+      status[r.id]=(r.lineStatuses||[]).filter(s=>{const k=s.statusSeverity+'|'+s.reason;if(seen.has(k))return false;seen.add(k);return true})
+        .map(s=>({sev:s.statusSeverity,cat:CAT(s.statusSeverity),desc:s.statusSeverityDescription,reason:(s.reason||'').trim(),periods:s.validityPeriods||[]}));
+      // every disruption: find the stretch(es) of track it names ("between X and Y")
+      for(const s of status[r.id]){
+        if(s.cat==='good')continue;
+        s.closure=s.cat==='part'||s.cat==='closed'||/\b(no service|suspended|closed)\b[^.]*\bbetween\b/i.test(s.reason);
+        s.paths=sectionsFromText(r.id,s.reason);s.miss=[...(s.paths.miss||[])];s.line=r.id;s.found=s.paths.length>0;
+        // TfL repeats one message on every status: "Severe delays between A and B... MINOR DELAYS on the rest of the line."
+        // The status the "rest of the line" sentence is about covers the whole line, not the named sections.
+        if(s.desc&&new RegExp(s.desc.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:on|across)\\s+the\\s+rest\\s+of\\s+the\\s+line','i').test(s.reason)){s.paths=[];s.found=false;s.rest=true;s.miss=[]}
+        // "the 2324 train will terminate at Gospel Oak": a timetable note about a few trains, not the whole line
+        if(!s.found&&!s.rest&&s.cat!=='closed'&&/\b\d{4}\b[^.]*\btrains?\b/i.test(s.reason)&&!/\bno (?:service|trains)\b/i.test(s.reason))s.trains=true;
+      }
+    }
+    // a name nobody on the map has: warn only if TfL's station search knows it (Battersea Park, Billericay are
+    // National Rail only and not on this map; "Heathrow Airport" is a TfL place, so that would be a real miss)
+    // every line's stations first: on the first load they may not have arrived, and then a station on another
+    // line (Moorgate in a District message) would look unknown
+    await Promise.all(lines.map(l=>lineStations(l.id).then(q=>{for(const x of q?.stations||[])stnKeys.add(nkey(x.name))})));
+    const unknown=v=>!stnKeys.has(nkey(v)),all=Object.values(status).flat();
+    await Promise.all(all.flatMap(s=>(s.miss||[]).filter(v=>unknown(v)&&worthFlag(s.line,v)).map(tflKnows)));
+    if(my!==loadSeq)return;
+    for(const s of all)if(s.miss)s.miss=s.miss.filter(v=>worthFlag(s.line,v)&&(!unknown(v)||placeKnown.get(nkey(v))));
+    const now=Date.now(),live=d=>(!d.fromDate||Date.parse(d.fromDate)<=now)&&(!d.toDate||now<=Date.parse(d.toDate));
+    for(const d of dis||[]){
+      const txt=(d.description||'').trim(),name=clean(d.commonName);if(!txt||!name)continue;
+      const notes=stnNotes[nkey(name)]??=[];if(!notes.includes(txt))notes.push(txt);
+      // Only a whole station closed right now gets the red marker: TfL's "Closure" type, or plain wording when
+      // TfL hasn't typed it. Not "Part Closure" (that's a line section, shown on the line), not a notice
+      // about an entrance, footbridge or lift, and not a closure that's planned for later or already over.
+      if(mode!=='now'||!live(d)||d.type==='Part Closure')continue;
+      const worded=/\b(this |the )?station (is|will be|has been|has) (now )?closed|trains (do|will) not stop|not stopping at/i.test(txt)
+        &&!/\b(entrance|exit|footbridge|bridge|lift|escalator|subway|ticket hall|platform \d|staircase|stairs|interchange)\b[^.]*\bclosed/i.test(txt);
+      if(d.type==='Closure'||worded){
+        const p=stationPos(name);if(!p)continue;
+        const c=closedStations.find(q=>Math.hypot(q.p[0]-p[0],q.p[1]-p[1])<1);
+        if(c){if(!c.notes.includes(txt))c.notes.push(txt)}else closedStations.push({p,name,notes:[txt]})}
+    }
+    lastOk=Date.now();
+    $('stamp').textContent=(mode==='now'?'Live · updated ':'Planned · fetched ')+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    $('period').textContent=label;
+  }catch(e){if(my!==loadSeq)return;$('stamp').textContent='Could not reach TfL – try again';console.error(e)}
+  loading=false;renderList();drawOverlay();loadStationNames();freshness();
+}
+// Live view: a phone stops timers in a background tab, so the map can be hours old when you come back.
+// Refresh as soon as the page is visible again, and grey the map out if the data is over 5 minutes old.
+let lastOk=0,loading=false,loadSeq=0;
+function freshness(){
+  const old=mode==='now'&&lastOk&&Date.now()-lastOk>5*60e3;
+  $('map').classList.toggle('stale',!!old);$('stamp').classList.toggle('old',!!old);
+  if(old)$('stamp').textContent='Out of date · last updated '+new Date(lastOk).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})+' · retrying…';
+}
+function resume(){if(document.visibilityState!=='visible'||mode!=='now')return;freshness();if(!loading&&Date.now()-lastOk>60e3)loadStatus()}
+document.addEventListener('visibilitychange',resume);addEventListener('pageshow',resume);addEventListener('online',resume);addEventListener('focus',resume);
+setInterval(freshness,30e3);
+
+/* ---------- panel ---------- */
+function lineCat(id){return(status[id]||[]).reduce((c,s)=>RANK[s.cat]>RANK[c]?s.cat:c,'good')}
+function when(p){
+  if(!p.length||p.some(v=>v.isNow))return'';
+  const f=v=>new Date(v).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  return p.slice(0,3).map(v=>f(v.fromDate)+' – '+f(v.toDate)).join('; ')+(p.length>3?' …':'');
+}
+function renderClosed(){
+  $('closedBox').innerHTML=closedStations.length?`<h2>Stations closed now</h2>`+closedStations.map((c,i)=>
+    `<button class="closed" data-i="${i}"><b>${esc(c.name)}<em>Closed</em></b>${c.notes.map(n=>`<p>${esc(n)}</p>`).join('')}</button>`).join(''):'';
+}
+$('closedBox').addEventListener('click',e=>{const b=e.target.closest('.closed');if(!b)return;const c=closedStations[+b.dataset.i];if(!c)return;
+  const[x,y]=c.p;fitBox(x-30,y-30,x+30,y+30)});
+function renderList(){
+  renderClosed();
+  const sorted=[...lines].sort((a,b)=>RANK[lineCat(b.id)]-RANK[lineCat(a.id)]||a.name.localeCompare(b.name));
+  reports=[];
+  $('list').innerHTML=sorted.map(l=>{
+    const c=lineCat(l.id),ss=(status[l.id]||[]).filter(s=>s.cat!=='good');
+    const lab=ss.length?[...new Set(ss.map(s=>s.desc))].join(', '):'Good service';
+    return`<button class="ln s-${c}" style="--c:${COL[l.id]||'#888'}" data-id="${esc(l.id)}" aria-pressed="${focus===l.id}"><b>${esc(l.name)}<em>${esc(lab)}</em></b>${ss.filter((s,i)=>!s.reason||ss.findIndex(o=>o.reason===s.reason)===i).map(s=>`<p>${when(s.periods)?`<time>${esc(when(s.periods))}</time>`:''}${esc(s.reason)}${(s.cat!=='good'&&!s.found&&!s.rest&&s.cat!=='closed'&&!ss.some(o=>o.reason===s.reason&&o.found))?(s.trains?' <i>(about individual trains only, so nothing is highlighted)</i>':' <i>(no specific section named, so the whole line is marked)</i>'):''}${s.miss&&s.miss.length?`<i class="warn">⚠ Couldn't find on the map: ${esc(s.miss.join(', '))}. ${s.found?'The rest is shown.':'The whole line is marked instead.'}</i>`:''}<span class="rep" role="button" tabindex="0" data-r="${reports.push(reportText(l,s))-1}">Copy for report</span></p>`).join('')}</button>`}).join('');
+  $('ver').textContent='Tube Surf '+VERSION;
+}
+// text for "Copy for report": what TfL said and what the map made of it, so a wrong highlight can be fixed
+let reports=[];
+function reportText(l,s){
+  const t=new Date().toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const shown=s.trains?'individual trains only, not highlighted':s.rest?'covers the rest of the line':s.found?`highlighted ${s.paths.length} section${s.paths.length>1?'s':''}`:s.cat==='closed'?'whole line closed':'whole line marked (no section found)';
+  return`Tube Surf ${VERSION} · ${t} · ${$('period').textContent}\n${l.name} (${l.id}): ${s.desc}\nTfL: ${s.reason}\nMap: ${shown}${s.miss&&s.miss.length?` · couldn't find: ${s.miss.join(', ')}`:''}`;
+}
+function copyText(t){
+  if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(t);
+  const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.append(a);a.select();
+  const ok=document.execCommand('copy');a.remove();return ok?Promise.resolve():Promise.reject();
+}
+$('list').addEventListener('click',e=>{
+  const r=e.target.closest('.rep');
+  if(r){e.stopPropagation();const t=reports[+r.dataset.r];if(!t)return;
+    copyText(t).then(()=>{r.textContent='Copied ✓ – paste it to Claude'},()=>window.prompt('Copy this text:',t));
+    setTimeout(()=>{r.textContent='Copy for report'},3000);return}
+  const b=e.target.closest('.ln');if(!b)return;setFocus(focus===b.dataset.id?null:b.dataset.id,true)});
+function setFocus(id,zoomTo){
+  focus=id;renderList();drawOverlay();
+  if(id&&zoomTo&&net[id]){const v=net[id].v;fitBox(Math.min(...v.map(p=>p[0])),Math.min(...v.map(p=>p[1])),Math.max(...v.map(p=>p[0])),Math.max(...v.map(p=>p[1])))}
+}
+function showStation(lb){
+  const notes=stnNotes[lb.k]||[],shut=closedStations.some(c=>nkey(c.name)===lb.k);
+  $('stnBox').innerHTML=`<div class="stn"><button class="x" aria-label="Close">×</button><h3>${esc(lb.name)}${shut?' <em style="font-style:normal;font-size:13px;color:#dc241f">Closed now</em>':''}</h3>${notes.length?'<p><b>Current station notices</b></p>'+notes.map(n=>`<p>${esc(n)}</p>`).join(''):'<p>No current station notices.</p>'}</div>`;
+  $('stnBox').querySelector('.x').onclick=()=>{$('stnBox').innerHTML=''};
+  $('stnBox').scrollIntoView({block:'nearest'});
+}
+
+/* ---------- overlay ---------- */
+const d=pts=>'M'+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L');
+// Alert styles: affected track is repainted in a status colour (same in both views), so it never depends on line colours.
+const ALERT={reduced:'#c9d27f',severe:'#ffe600',closed:'#e1251b'};
+const reducedStyle=(pd,w)=>`<path d="${pd}" stroke="#fff" stroke-width="${w*1.7}"/><path d="${pd}" stroke="${ALERT.reduced}" stroke-width="${w*1.3}"/>`;
+const severeStyle=(pd,w)=>`<path d="${pd}" stroke="#111" stroke-width="${w*2}"/><path d="${pd}" stroke="${ALERT.severe}" stroke-width="${w*1.05}" class="pulse"/>`;
+const closedStyle=(pd,w)=>`<path d="${pd}" stroke="#fff" stroke-width="${w*2}"/><path d="${pd}" stroke="${ALERT.closed}" stroke-width="${w*1.6}"/><path d="${pd}" stroke="#111" stroke-width="${w*.75}" stroke-dasharray="${w*1.5} ${w*1.5}" stroke-linecap="butt" class="pulse"/>`;
+function drawOverlay(){
+  if(!PW)return;
+  let under='',top='',dim='';
+  // problems-only view: Good Service / Minor Delays lines (and untracked services) fade to faint grey
+  const fade=(pathD,tk,w)=>`<path d="${pathD}" stroke="#fff" stroke-width="${w+.7}"/><path d="${pathD}" stroke="#d3d6db" stroke-width="${w}"/>`+
+    (tk||[]).map(p=>`<path d="${d(p)}Z" fill="#fff" stroke="#fff" stroke-width=".5"/><path d="${d(p)}Z" fill="#d3d6db" stroke="none"/>`).join('');
+  if(faint&&otherPolys.length)under+=fade(otherPolys.map(o=>d(o.pts)).join(''),ticks.other,otherPolys[0].lw);
+  for(const l of lines){
+    const n=net[l.id];if(!n)continue;
+    const all=n.polys.map(d).join(''),w=n.lw,cat=lineCat(l.id),ss=status[l.id]||[];
+    if(faint&&ss.every(s=>[9,10,18].includes(s.sev))){const g=fade(all,ticks[l.id],w);if(focus===l.id)top+=g;else under+=g;continue}
+    // The line starts faded (problems-only view) or untouched (full colours); affected stretches are repainted
+    // in the alert colour. Where TfL names no stretch, the whole line is marked. Closures are drawn last, on top.
+    const col=COL[l.id],tk=ticks[l.id]||[];
+    let g=faint?fade(all,tk,w):'',reduced='',severe='',closed='';
+    if(focus===l.id&&!faint)g+=`<path d="${all}" stroke="${col}" stroke-width="${w}"/>`;
+    const issues=ss.filter(s=>!(faint&&[9,10,18].includes(s.sev))&&s.cat!=='good'&&!s.trains);
+    for(const s of issues){
+      const td=s.found?s.paths.map(d).join(''):all;
+      if(s.closure)closed+=closedStyle(td,w);
+      else if(s.cat==='severe')severe+=severeStyle(td,w);
+      else reduced+=reducedStyle(td,w);
+    }
+    g+=reduced+severe+closed;
+    if(focus===l.id)top+=g;else under+=g;
+  }
+  if(focus)dim=`<rect x="-5000" y="-5000" width="12000" height="12000" fill="#fff" opacity=".78"/>`;
+  const rings=closedStations.map(({p:[x,y]})=>`<circle cx="${x}" cy="${y}" r="3.4" fill="#fff" stroke="#dc241f" stroke-width="1.5"/><path d="M${x-1.8} ${y-1.8}l3.6 3.6m0-3.6l-3.6 3.6" stroke="#dc241f" stroke-width="1.1" class="pulse"/>`).join('');
+  ov.innerHTML=`<g fill="none" stroke-linecap="round" stroke-linejoin="round">${under}${dim}${top}</g>${rings}`;
+}
+
+/* ---------- pan, zoom, sharp re-render ---------- */
+let view={k:1,tx:0,ty:0},minK=.1,home=null,renderTask=null,detailTimer=0;
+// iOS Safari draws a scaled layer at a fixed resolution and stretches it, so anything inside #world blurs
+// as you zoom. The close-up (#detail) is therefore drawn outside it, matched to the screen pixel for pixel,
+// and only moved/scaled while a gesture is under way, until the next sharp render replaces it.
+let det0=null;
+function setT(){const t=`translate(${view.tx}px,${view.ty}px) scale(${view.k})`;world.style.transform=t;world2.style.transform=t;
+  if(det0)$('detail').style.transform=`translate(${det0.wx*view.k+view.tx}px,${det0.wy*view.k+view.ty}px) scale(${view.k/det0.k0})`}
+function apply(){setT();clearTimeout(detailTimer);detailTimer=setTimeout(renderDetail,180)}
+function fitBox(x0,y0,x1,y1){const r=mapEl.getBoundingClientRect(),p=24;view.k=Math.min((r.width-p*2)/(x1-x0),(r.height-p*2)/(y1-y0));view.tx=r.width/2-(x0+x1)/2*view.k;view.ty=r.height/2-(y0+y1)/2*view.k;apply()}
+let touched=false;
+function zoomAt(f,cx,cy){touched=true;const k=Math.max(minK,Math.min(minK*40,view.k*f));f=k/view.k;view.k=k;view.tx=cx-(cx-view.tx)*f;view.ty=cy-(cy-view.ty)*f;apply()}
+// iOS Safari caps total canvas memory and frees discarded canvases late; once over the cap it silently
+// stops drawing. So: two reusable scratch canvases, emptied after each copy, and a pixel budget per canvas.
+const MAX_PX=Math.min(16e6,(/iP(hone|ad|od)/.test(navigator.userAgent)||navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent))?6e6:16e6);
+const scratch={detail:document.createElement('canvas'),base:document.createElement('canvas')};
+async function renderInto(kind,target,w,h,viewport,taskRef){
+  const c=scratch[kind];c.width=w;c.height=h;const ctx=c.getContext('2d');if(!ctx)return false;
+  try{taskRef.t?.cancel()}catch(e){}
+  const task=taskRef.t=page.render({canvasContext:ctx,viewport});
+  try{await task.promise}catch(e){if(taskRef.t===task)c.width=c.height=0;return false}   // if cancelled, the newer render owns the scratch canvas
+  if(taskRef.t!==task)return false;
+  target.width=w;target.height=h;target.getContext('2d')?.drawImage(c,0,0);
+  c.width=c.height=0;return true;
+}
+const detailRef={},baseRef={};
+async function renderDetail(){
+  if(!page)return;const det=$('detail'),dpr=devicePixelRatio||1,r=mapEl.getBoundingClientRect(),{k,tx,ty}=view;
+  if(k*dpr<=baseScale*1.05){det.style.display='none';det.width=det.height=0;det0=null;return}
+  // the visible part of the map, in screen pixels, snapped to whole device pixels
+  const sx0=Math.floor(Math.max(0,tx)*dpr)/dpr,sy0=Math.floor(Math.max(0,ty)*dpr)/dpr,
+        sx1=Math.ceil(Math.min(r.width,tx+PW*k)*dpr)/dpr,sy1=Math.ceil(Math.min(r.height,ty+PH*k)*dpr)/dpr;
+  if(sx1<=sx0||sy1<=sy0)return;
+  let q=1;const area=(sx1-sx0)*(sy1-sy0)*dpr*dpr;if(area>MAX_PX)q=Math.sqrt(MAX_PX/area);
+  const s=dpr*q,W=Math.ceil((sx1-sx0)*s),H=Math.ceil((sy1-sy0)*s);
+  const ok=await renderInto('detail',det,W,H,page.getViewport({scale:k*s,offsetX:(tx-sx0)*s,offsetY:(ty-sy0)*s}),detailRef);
+  if(!ok)return;
+  det0={k0:k,wx:(sx0-tx)/k,wy:(sy0-ty)/k};
+  Object.assign(det.style,{display:'block',width:W/s+'px',height:H/s+'px'});setT();
+}
+let baseScale=2;
+async function renderBase(){
+  const bv=page.getViewport({scale:baseScale});
+  await renderInto('base',$('base'),Math.floor(bv.width),Math.floor(bv.height),bv,baseRef);
+}
+// Fare zones: the map draws them as grey bands (plus the blue "outside fare zones" area) and grey zone numerals.
+// Only pdf.js draws on canvases in this page, so skipping those fills while rendering hides the zones.
+const ZONE_FILL=new Set(['#ececed','#e2e2e3','#f5f6f6','#e2eef8']),ZONE_TEXT=new Set(['#babbbd','#ececed']);
+let zones=false;try{zones=localStorage.getItem('tube-zones')==='1'}catch(e){}
+{const P=CanvasRenderingContext2D.prototype,f=P.fill,t=P.fillText;
+  P.fill=function(...a){if(!zones&&ZONE_FILL.has(this.fillStyle))return;return f.apply(this,a)};
+  P.fillText=function(...a){if(!zones&&ZONE_TEXT.has(this.fillStyle))return;return t.apply(this,a)};}
+function setZones(z){zones=z;$('bZones').setAttribute('aria-pressed',z);
+  $('bZones').title=z?'Showing fare zones. Click to hide them.':'Fare zones hidden. Click to show them.';
+  try{localStorage.setItem('tube-zones',z?'1':'0')}catch(e){}
+  if(page){renderBase();clearTimeout(detailTimer);renderDetail()}}
+$('bZones').onclick=()=>setZones(!zones);
+setZones(zones);
+// Key: open by default on wide screens, folded into a "Key" button on phones
+if(innerWidth>760)$('legend').open=true;
+// Safari: stop a pinch on the map from zooming the whole page (which only magnifies the pixels)
+for(const ev of['gesturestart','gesturechange','gestureend'])mapEl.addEventListener(ev,e=>e.preventDefault(),{passive:false});
+mapEl.addEventListener('wheel',e=>{e.preventDefault();const b=mapEl.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-b.left,e.clientY-b.top)},{passive:false});
+const ptrs=new Map();let pinch=0,moved=0;
+mapEl.addEventListener('pointerdown',e=>{if(e.target.closest('button,.legend'))return;mapEl.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);moved=0;mapEl.classList.add('drag')});
+mapEl.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;const prev=ptrs.get(e.pointerId);ptrs.set(e.pointerId,[e.clientX,e.clientY]);
+  if(ptrs.size===2){const[a,b]=[...ptrs.values()],dd=Math.hypot(a[0]-b[0],a[1]-b[1]),r=mapEl.getBoundingClientRect();if(pinch)zoomAt(dd/pinch,(a[0]+b[0])/2-r.left,(a[1]+b[1])/2-r.top);pinch=dd;moved=99;return}
+  const dx=e.clientX-prev[0],dy=e.clientY-prev[1];touched=true;moved+=Math.abs(dx)+Math.abs(dy);view.tx+=dx;view.ty+=dy;setT();
+});
+const up=e=>{ptrs.delete(e.pointerId);pinch=0;if(!ptrs.size){mapEl.classList.remove('drag');apply()}};
+mapEl.addEventListener('pointerup',e=>{const wasClick=moved<6&&ptrs.size===1;up(e);if(!wasClick||!PW)return;
+  const b=mapEl.getBoundingClientRect(),x=(e.clientX-b.left-view.tx)/view.k,y=(e.clientY-b.top-view.ty)/view.k;
+  // a tap on a station-closed marker opens that station's notices
+  const cs=closedStations.find(c=>Math.hypot(c.p[0]-x,c.p[1]-y)<5);
+  if(cs&&!$('map').classList.contains('plain')){showStation({name:cs.name,k:nkey(cs.name)});return}
+  const lb=pickLabel(x,y);
+  if(lb){showStation(lb);return}
+  let ln=null;for(const[id,n]of Object.entries(net))for(const q of n.v){const dd=Math.hypot(q[0]-x,q[1]-y);if(dd<2.5&&(!ln||dd<ln.d))ln={d:dd,id}}
+  setFocus(ln&&ln.id!==focus?ln.id:null,false);
+});
+mapEl.addEventListener('pointercancel',up);
+$('zin').onclick=()=>{const r=mapEl.getBoundingClientRect();zoomAt(1.6,r.width/2,r.height/2)};
+$('zout').onclick=()=>{const r=mapEl.getBoundingClientRect();zoomAt(1/1.6,r.width/2,r.height/2)};
+$('zfit').onclick=()=>home&&fitBox(...home);
+function setView(f){faint=f;$('bView').setAttribute('aria-pressed',f);mapEl.classList.toggle('faint',f);
+  $('bView').title=f?'Showing only lines with problems in colour. Click for full map colours.':'Showing full map colours. Click to fade lines with good service.';
+  try{localStorage.setItem('tube-view',f?'faint':'full')}catch(e){}drawOverlay()}
+$('bView').onclick=()=>setView(!faint);
+setView(faint);
+// Status highlights off = the plain official map with nothing drawn on it
+let plain=false;try{plain=localStorage.getItem('tube-plain')==='1'}catch(e){}
+function setPlain(p){plain=p;mapEl.classList.toggle('plain',p);$('bShow').setAttribute('aria-pressed',!p);$('bView').disabled=p;
+  $('bShow').title=p?'Showing the plain map. Click to show line status on the map.':'Showing line status on the map. Click for the plain map.';
+  try{localStorage.setItem('tube-plain',p?'1':'0')}catch(e){}}
+$('bShow').onclick=()=>setPlain(!plain);
+setPlain(plain);
+
+/* ---------- period controls ---------- */
+const btns={now:'bNow',today:'bToday',wknd:'bWknd',next:'bNext'};
+function setMode(m){
+  mode=m;for(const[k,id]of Object.entries(btns))$(id).setAttribute('aria-pressed',k===m);
+  $('day').value=btns[m]?'':m;
+  clearInterval(timer);if(m==='now')timer=setInterval(loadStatus,120000);
+  loadStatus();
+}
+for(const[k,id]of Object.entries(btns))$(id).onclick=()=>setMode(k);
+const max=new Date();max.setMonth(max.getMonth()+6);$('day').min=ymd(new Date());$('day').max=ymd(max);
+$('day').onchange=e=>{if(e.target.value)setMode(e.target.value)};
+
+/* ---------- self-test (add ?selftest to the address) ---------- */
+// Makes up "between A and B" messages for every stretch of every line, using TfL's own station order,
+// runs them through the same code as live messages, and checks the path goes through the right stations
+// and no others. Click a problem to see it on the map: magenta = path drawn, circles = stations
+// (magenta = missed or wrongly included). Also runs some tricky real-world phrasings.
+const PHRASES=[
+  ['dlr','DOCKLANDS LIGHT RAILWAY: Sunday 17 January, no service between West India Quay, Poplar and Stratford. Use local London Buses services.',
+    [['West India Quay','Poplar'],['Poplar','Pudding Mill Lane','Stratford']]],
+  ['hammersmith-city','HAMMERSMITH & CITY LINE: Sunday 14 February, no service between Liverpool Street and Barking. There will also be no DISTRICT LINE service between East Ham and Barking / Upney. c2c services operate between Fenchurch Street, Limehouse, West Ham, Barking and Upminster on other days (no trains to/from Liverpool Street). Replacement bus service DL7 operates between East Ham, Barking and Upney.',
+    [['Liverpool Street','Aldgate East','Whitechapel','Bow Road','Barking']]],
+  ['circle','Severe delays between King\'s Cross St. Pancras and Liverpool Street due to a test.',[['King\'s Cross St. Pancras','Farringdon','Barbican','Moorgate','Liverpool Street']]],
+  ['bakerloo','Severe delays between Paddington and Oxford Circus due to a test.',[['Paddington','Edgware Road','Marylebone','Baker Street','Regent\'s Park','Oxford Circus']]],
+  ['mildmay','MILDMAY LINE: Saturday 20 and Sunday 21 February, no service between Gospel Oak and Richmond / Shepherds Bush via West Hampstead. A special service operates between Stratford and Willesden Junction (Low Level) via all stations to Camden Road, then South Hampstead, Kilburn High Road, Queens Park and Kensal Green. Use local buses between Willesden Junction and Shepherds Bush, and DISTRICT LINE services between Gunnersbury, Kew Gardens and Richmond. Replacement buses operate.',
+    [['Gospel Oak','West Hampstead','Willesden Junction','Richmond'],['Gospel Oak','West Hampstead','Willesden Junction','Shepherd\'s Bush']]],
+  ['windrush','WINDRUSH LINE: Saturday 13 February, no service between Surrey Quays and Battersea Park / Clapham Junction. Use SOUTHERN connections between Clapham Junction and Battersea Park.',
+    [['Surrey Quays','Queens Road Peckham','Peckham Rye','Clapham Junction']]],
+  ['elizabeth','ELIZABETH LINE: Saturday 9 and Sunday 10 January, no service between Whitechapel and Shenfield. The limited services to/from Liverpool Street National Rail Station will also not operate. There will be no GREATER ANGLIA service between Liverpool Street and Shenfield on Saturday, and no service between Liverpool Street and Beaulieu Park / Billericay on Sunday',
+    [['Whitechapel','Stratford','Romford','Shenfield']]],
+  ['district','No service between East Ham and Barking eastbound only and between Upney and East Ham westbound only due to planned engineering work.',
+    [['East Ham','Barking'],['Upney','Barking','East Ham']]],
+  ['district','Boxing Day to Tuesday 29 December, no westbound service from Upney to East Ham, and no eastbound service from East Ham to Barking. There will also be no HAMMERSMITH & CITY LINE services between Moorgate and Barking.',
+    [['Upney','Barking','East Ham'],['East Ham','Barking']]],
+  ['elizabeth','Severe delays between Paddington and Heathrow Airport / Reading while we fix a signal system failure. GOOD SERVICE on the rest of the line.',
+    [['Paddington','Ealing Broadway','Hayes & Harlington','Slough','Reading'],['Paddington','Hayes & Harlington','Heathrow Terminals 2 & 3','Heathrow Terminal 4'],['Paddington','Hayes & Harlington','Heathrow Terminals 2 & 3','Heathrow Terminal 5']]],
+  ['piccadilly','Severe delays between Acton Town and Heathrow due to a signal failure.',
+    [['Acton Town','Hounslow West','Hatton Cross','Heathrow Terminal 4'],['Acton Town','Hatton Cross','Heathrow Terminals 2 & 3','Heathrow Terminal 5']]],
+  ['central','Severe delays between North Acton and Ealing Broadway/West Ruislip and Leytonstone and Epping/Hainault via Newbury Park due to train cancellations.',
+    [['North Acton','West Acton','Ealing Broadway'],['North Acton','Hanger Lane','West Ruislip'],['Leytonstone','Woodford','Epping'],['Leytonstone','Gants Hill','Hainault']]],
+  ['central','No service between Leytonstone and Hainault via Woodford.',[['Leytonstone','Woodford','Roding Valley','Hainault']]],
+  ['elizabeth','Severe delays between Hayes & Harlington and Reading due to a trespasser.',[['Hayes & Harlington','Slough','Reading']]],
+  ['elizabeth','No service between Hayes & Harlington and Heathrow Terminals 2 and 3 due to engineering works.',[['Hayes & Harlington','Heathrow Terminals 2 & 3']]],
+  ['district',"No service between Earl's Court and Wimbledon, and between Turnham Green and Richmond.",[["Earl's Court",'Putney Bridge','Wimbledon'],['Turnham Green','Kew Gardens','Richmond']]],
+  ['northern','No service between Kennington and Morden while we fix a signal failure.',[['Kennington','Stockwell','Morden']]],
+  ['bakerloo',"No service between Queen's Park and Harrow & Wealdstone. Tickets are being accepted.",[["Queen's Park",'Wembley Central','Harrow & Wealdstone']]],
+  ['metropolitan','Minor delays between Harrow-on-the-Hill and Amersham/Chesham/Watford due to an earlier fault.',[['Harrow-on-the-Hill','Amersham'],['Harrow-on-the-Hill','Chesham'],['Harrow-on-the-Hill','Watford']]],
+];
+async function selfTest(){
+  const box=document.createElement('div');box.id='selftest';
+  box.innerHTML='<div><b>Self-test</b> <span id="stProg">starting…</span></div><div><button id="stCopy">Copy report</button> <button id="stX">Close</button></div><ol id="stList"></ol>';
+  $('tubesurf').append(box);
+  const lay=document.createElementNS('http://www.w3.org/2000/svg','svg');lay.id='stv';
+  for(const[k,v]of[['viewBox',`0 0 ${PW} ${PH}`],['width',PW],['height',PH]])lay.setAttribute(k,v);world2.append(lay);
+  $('stX').onclick=()=>{box.remove();lay.remove()};
+  const fails=[],TOL=4.5;   // a path running alongside a station (a parallel non-stopping track) still reads as passing it
+  // where a station sits on this particular line: the line's closest point to the station symbol
+  // (interchange circles can sit a few units off some of the lines through them)
+  const linePt=(n,id)=>{const s=stopOn(n,id);return s&&s.p};
+  $('stCopy').onclick=()=>navigator.clipboard?.writeText(fails.map(f=>`${f.line}: ${f.what}${f.text?'\n   '+f.text:''}`).join('\n')||'No problems found');
+  // stations the track really passes through though TfL's route list skips them (southbound DLR runs past West India Quay)
+  const PASS_THROUGH=new Set(['dlr|West India Quay']);
+  const nearRaw=(p,paths)=>{let m=Infinity;for(const P of paths)for(const q of P){const d=Math.hypot(q[0]-p[0],q[1]-p[1]);if(d<m)m=d}return m};
+  const show=(paths,marks)=>{let s='';
+    for(const P of paths)s+=`<path d="M${P.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')}" fill="none" stroke="#f0f" stroke-width="3" stroke-opacity=".6" stroke-linecap="round"/>`;
+    for(const m of marks)s+=`<circle cx="${m.p[0]}" cy="${m.p[1]}" r="4" fill="none" stroke="${m.bad?'#f0f':'#0a0'}" stroke-width="1.6"/>`;
+    lay.innerHTML=s;const pts=[...paths.flat(),...marks.map(m=>m.p)];
+    if(pts.length){const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);fitBox(Math.min(...xs)-25,Math.min(...ys)-25,Math.max(...xs)+25,Math.max(...ys)+25)}};
+  const report=(line,what,text='',paths=[],marks=[])=>{fails.push({line,what,text});
+    const li=document.createElement('li');li.textContent=`${line}: ${what}`;li.title=text;li.onclick=()=>show(paths,marks);$('stList').append(li)};
+  // groups: lists of stations that must all lie along one drawn section (each group may give alternatives:
+  // TfL's different routes between the same two stations); lineSt: the line's stations, to catch detours.
+  // Returns the problem, or null if fine.
+  const test=(id,text,groups,lineSt)=>{
+    const N=net[id],twin=p=>{const ps=new Set();for(let j=0;j<N.v.length;j++)if(N.poly[j]>=0&&Math.hypot(N.v[j][0]-p[0],N.v[j][1]-p[1])<8)ps.add(N.poly[j]);return ps.size>1};
+    // a line drawn as two tracks side by side here: the path may run on the other track
+    const near=(p,P)=>{const d=nearRaw(p,P);return d<9&&d>=TOL&&twin(p)?0:d};
+    const paths=sectionsFromText(id,text),mk=n=>({n,p:linePt(n,id)});
+    if(!paths.length)return{what:'no section found',paths:[],marks:groups.flat(2).map(mk).filter(m=>m.p).map(m=>({...m,bad:true}))};
+    for(const alts of groups){let first=null;
+      for(const g of alts){const marks=g.map(mk).filter(m=>m.p);let fail=null;
+        if(!paths.some(P=>marks.every(m=>near(m.p,[P])<TOL))){const miss=marks.filter(m=>near(m.p,paths)>=TOL);
+          fail={what:miss.length?'misses '+miss.map(m=>m.n).join(', '):'stations split across sections',paths,marks:marks.map(m=>({p:m.p,bad:near(m.p,paths)>=TOL}))}}
+        else if(lineSt){ // judged by the station's own symbol, so a line that runs past without stopping doesn't count
+          const extra=lineSt.filter(s=>!g.includes(s.n)&&s.sym&&!marks.some(m=>Math.hypot(m.p[0]-s.p[0],m.p[1]-s.p[1])<3)&&!PASS_THROUGH.has(id+'|'+s.n)&&nearRaw(s.sym,paths)<2);
+          if(extra.length)fail={what:'detours through '+extra.map(s=>s.n).join(', '),paths,marks:[...marks.map(m=>({p:m.p})),...extra.map(s=>({p:s.p,bad:true}))]}}
+        if(!fail){first=null;break}first??=fail}
+      if(first)return first}
+    return null;
+  };
+  const check=(id,text,groups,lineSt)=>{const f=test(id,text,groups,lineSt);if(f)report(id,f.what,text,f.paths,f.marks);
+    const ms=[...(sectionsFromText(id,text).miss||[])].filter(x=>worthFlag(id,x)&&(stnKeys.has(nkey(x))||placeKnown.get(nkey(x))!==false));if(ms.length)report(id,`would warn it can't find: ${ms.join(', ')}`,text)};
+  const tick=async(msg)=>{$('stProg').textContent=msg;await new Promise(r=>setTimeout(r))};
+  // every stretch: neighbouring stations, 4 stops apart, and each branch end to end
+  const plan=[],ids=lines.map(l=>l.id).filter(id=>net[id]);
+  for(const id of ids){await tick(`loading ${id} stations…`);
+    const seq=await lineStations(id);if(!seq){report(id,'could not load TfL route data');continue}
+    assignStops(id,seq.stations.map(s=>clean(s.name)));
+    const nm=new Map(seq.stations.map(s=>[s.id,clean(s.name)]));
+    const routes=seq.orderedLineRoutes.map(o=>({via:(o.name.match(/\bvia\s+(.+?)\s*$/)||[])[1],st:o.naptanIds.map(n=>nm.get(n)).filter(Boolean)}));
+    const lineSt=[];
+    for(const n of new Set(routes.flatMap(r=>r.st))){if(!stopOn(n,id))report(id,`station name not found on the map: "${n}"`);const p=linePt(n,id);if(p)lineSt.push({n,p,sym:stationPos(n,id)})}
+    // two stations placed on the same spot means one of them picked up the other's symbol
+    for(let a=0;a<lineSt.length;a++)for(let b=a+1;b<lineSt.length;b++)if(nkey(lineSt[a].n)!==nkey(lineSt[b].n)&&Math.hypot(lineSt[a].p[0]-lineSt[b].p[0],lineSt[a].p[1]-lineSt[b].p[1])<1.5)
+      report(id,`${lineSt[a].n} and ${lineSt[b].n} are placed on the same spot`,'',[],[{p:lineSt[a].p,bad:true}]);
+    // every way TfL's routes get from station a to station b (e.g. Northern line via Bank or via Charing Cross)
+    const between=(a,b)=>{const out=[],ks=new Set();for(const{st}of routes){const i=st.indexOf(a),j=st.indexOf(b);if(i<0||j<0||i===j)continue;
+      const s=i<j?st.slice(i,j+1):st.slice(j,i+1).reverse(),k=s.join('|');if(!ks.has(k)){ks.add(k);out.push(s)}}return out};
+    const seen=new Set();
+    for(const{via,st}of routes){
+      const add=(i,j,v)=>{if(j>=st.length||i===j)return;const seg=st.slice(i,j+1);
+        if(new Set(seg).size<seg.length)return;   // the Circle's spiral passes Edgware Road twice: not a real "between"
+        const k=st[i]+'|'+st[j]+'|'+(v||'');if(seen.has(k))return;seen.add(k);
+        plan.push([id,seg,lineSt,v,v?[seg]:between(st[i],st[j]).filter(s=>new Set(s).size===s.length)])};
+      add(0,st.length-1,via);for(let i=0;i<st.length;i++){add(i,i+1);add(i,i+4)}}
+  }
+  for(const s of await Promise.all(lines.map(l=>lineStations(l.id))))for(const x of s?.stations||[])stnKeys.add(nkey(x.name));
+  await Promise.all(PHRASES.flatMap(([id,text])=>net[id]?[...(sectionsFromText(id,text).miss||[])].filter(x=>!stnKeys.has(nkey(x))).map(tflKnows):[]));
+  for(const[id,text,groups]of PHRASES)if(net[id])check(id,text,groups.map(g=>[g]));
+  for(let i=0;i<plan.length;i++){const[id,seg,lineSt,via,alts]=plan[i];
+    if(stopOn(seg[0],id)&&stopOn(seg.at(-1),id))check(id,`Severe delays between ${seg[0]} and ${seg.at(-1)}${via?' via '+via:''} due to a test.`,[alts.length?alts:[seg]],lineSt);
+    if(i%15===0)await tick(`${i} of ${plan.length} stretches checked · ${fails.length} problems`)}
+  // every station's name on the map: a tap on it must open that station (not a neighbour, nor words glued from
+  // stacked names), and every TfL station name must be found on the map (else its notices and closures can't show)
+  await tick('checking stations on their lines…');
+  for(const id of ids)for(const seq of lineSeqs.get(id)||[])for(const nm of seq)if(!stopOn(nm,id))report(id,`can't find ${clean(nm)} on this line`);
+  await tick('checking station names…');let taps=0;
+  for(const s of await Promise.all(lines.map(l=>lineStations(l.id))))for(const x of s?.stations||[])stnKeys.add(nkey(x.name));
+  const inside=(a,b)=>a.bb[0]<=b.bb[0]+.1&&a.bb[1]<=b.bb[1]+.1&&a.bb[2]>=b.bb[2]-.1&&a.bb[3]>=b.bb[3]-.1;
+  for(const k of stnKeys){const L=labels.get(k);if(!L){report('Station names',`a TfL station name (${k}) isn't on the map`);continue}
+    for(const l of L){const cx=(l.bb[0]+l.bb[2])/2,h=l.bb[3]-l.bb[1];
+      for(const y of h>7?[l.bb[1]+h*.25,l.bb[1]+h*.75]:[(l.bb[1]+l.bb[3])/2]){taps++;const n=pickLabel(cx,y);
+        // tapping a word inside a longer real name ("Kensington" in "South Kensington") rightly opens the longer one
+        if(!n||(n.k!==k&&!(stnKeys.has(n.k)&&inside(n,l))))report('Station tap',`tapping "${l.name}" opens ${n?'"'+n.name+'"':'nothing'}`,'',[],[{p:[cx,y],bad:true}])}}}
+  await tick(`done: ${plan.length} stretches + ${PHRASES.length} phrasings + ${taps} station taps checked · ${fails.length} problems${fails.length?' (click one to see it)':''}`);
+}
+
+/* ---------- start ---------- */
+(async()=>{
+  try{
+    const metaP=getJSON(`${API}/Line/Mode/${MODES}`);
+    const pdf=await pdfjsLib.getDocument(MAP_PDF).promise;
+    page=await pdf.getPage(1);
+    const vp=page.getViewport({scale:1});PW=vp.width;PH=vp.height;
+    world.style.width=PW+'px';world.style.height=PH+'px';
+    ov.setAttribute('viewBox',`0 0 ${PW} ${PH}`);ov.setAttribute('width',PW);ov.setAttribute('height',PH);
+    baseScale=Math.min(3,Math.max(2,devicePixelRatio*1.5),Math.sqrt(MAX_PX/(PW*PH)));
+    const base=$('base');base.style.width=PW+'px';base.style.height=PH+'px';
+    await renderBase();
+    $('msg').textContent='Reading line positions…';
+    const ol=await page.getOperatorList({intent:'print'}),tc=await page.getTextContent();
+    buildNet(walk(ol,vp));buildLabels(tc,vp);
+    const allV=Object.values(net).flatMap(n=>n.v.filter((_,i)=>i%5===0));
+    home=[Math.min(...allV.map(p=>p[0]))-12,Math.min(...allV.map(p=>p[1]))-12,Math.max(...allV.map(p=>p[0]))+12,Math.max(...allV.map(p=>p[1]))+12];
+    {const r=mapEl.getBoundingClientRect();minK=Math.min(r.width/PW,r.height/PH)*.8}fitStart();
+    $('msg').style.display='none';
+    lines=(await metaP).map(l=>({id:l.id,name:l.name}));
+    if(!Object.keys(net).length)$('stamp').textContent='Map layout changed – overlay unavailable';
+    setMode('now');
+    if(new URLSearchParams(location.search).has('selftest'))selfTest();
+  }catch(e){$('msg').textContent='Could not load the map or status from TfL. Check your connection and reload.';$('stamp').textContent='Offline';console.error(e)}
+})();
+mapEl.addEventListener('dblclick',e=>{if(e.target.closest('button,.legend'))return;const b=mapEl.getBoundingClientRect();zoomAt(1.8,e.clientX-b.left,e.clientY-b.top)});
+new ResizeObserver(()=>{mapEl.style.setProperty('--mh',mapEl.clientHeight+'px');if(!PW)return;if(!touched&&home)fitStart();else apply()}).observe(mapEl);
+// First view: whole network on wide screens; on phones start on central London (the "All" button still shows everything)
+function fitStart(){
+  if(mapEl.clientWidth>=600)return fitBox(...home);
+  const cx=(home[0]+home[2])/2,cy=(home[1]+home[3])/2,w=(home[2]-home[0])*.42,h=w*mapEl.clientHeight/mapEl.clientWidth;
+  fitBox(cx-w/2,cy-h/2,cx+w/2,cy+h/2);
+}
+}
+</script>
+</body>
+</html>
