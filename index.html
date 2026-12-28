@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Tube Surf V1.07 · 2026-12-28 · messages mixing closures and delays: each section drawn in its own status -->
-<meta name="tubesurf-version" content="V1.07">
+<!-- Tube Surf V1.08 · 2026-12-28 · station closures on future dates, step-free toggle, notes for text that is not drawn, other lines' closures kept off this line -->
+<meta name="tubesurf-version" content="V1.08">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Tube Surf</title>
@@ -52,7 +52,7 @@ html:has(#tubesurf),html:has(#tubesurf) body{overflow:hidden}
 .viewbtn{min-height:40px;padding:8px 14px 8px 12px;border-radius:999px;border:1px solid #d5d7dc;background:#fff;color:#111;font:600 14px/1.2 inherit;cursor:pointer;box-shadow:0 1px 4px #0002;display:flex;align-items:center;gap:8px}
 .viewbtn::before{content:"";flex:none;width:30px;height:18px;border-radius:9px;background:radial-gradient(circle at 9px 50%,#fff 6px,transparent 6.5px),#b9bdc4}
 .viewbtn[aria-pressed=true]::before{background:radial-gradient(circle at 21px 50%,#fff 6px,transparent 6.5px),#0019a8}
-.legend .fo{display:none}.faint .legend .fo{display:flex}.faint .legend .fu{display:none}
+.legend .sf{display:none}.stepfree .legend .sf{display:flex}.legend .fo{display:none}.faint .legend .fo{display:flex}.faint .legend .fu{display:none}
 .legend{position:absolute;right:12px;bottom:12px;background:#fffffff2;color:#111;border:1px solid #d5d7dc;border-radius:12px;font-size:13px;box-shadow:0 1px 4px #0002;max-width:calc(100% - 24px)}
 .legend summary{cursor:pointer;font-weight:700;padding:0 14px;min-height:40px;display:flex;align-items:center;gap:8px;list-style:none;user-select:none}
 .legend summary::-webkit-details-marker{display:none}
@@ -87,6 +87,9 @@ html:has(#tubesurf),html:has(#tubesurf) body{overflow:hidden}
 .closed{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-left:8px solid #dc241f;border-radius:8px;padding:9px 11px;margin-bottom:7px;cursor:pointer}
 .closed b{display:block}.closed em{font-style:normal;font-size:13px;color:#dc241f;font-weight:700;margin-left:6px}
 .closed p{margin:6px 0 0;font-size:13px;color:var(--mute)}
+.closed.step{border-left-color:#b3470a}
+#stepBox{margin-bottom:14px}#stepBox summary{cursor:pointer;font-weight:700;font-size:15px;margin:4px 2px 10px}
+.ln .skip{display:block;margin-top:5px}
 .stn .x{float:right;border:0;background:none;color:var(--ink);font-size:20px;cursor:pointer;min-width:32px}
 .note{font-size:12px;color:var(--mute);margin:14px 2px 0}
 .note a{color:inherit}
@@ -134,6 +137,7 @@ html:has(#tubesurf),html:has(#tubesurf) body{overflow:hidden}
       <button id="bShow" class="viewbtn" aria-pressed="true">Status</button>
       <button id="bView" class="viewbtn" aria-pressed="true">Problems only</button>
       <button id="bZones" class="viewbtn" aria-pressed="false">Zones</button>
+      <button id="bStep" class="viewbtn" aria-pressed="false">Step-free</button>
     </div>
     <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Show whole map" style="font-size:13px">All</button></div>
     <details class="legend" id="legend"><summary>Key</summary><div class="lg">
@@ -142,15 +146,17 @@ html:has(#tubesurf),html:has(#tubesurf) body{overflow:hidden}
       <span><svg viewbox="0 0 34 12"><path d="M1 6H33" stroke="#111" stroke-width="6"/><path d="M1 6H33" stroke="#ffe600" stroke-width="3.2" class="pulse"/></svg>Severe delays (flashing)</span>
       <span><svg viewbox="0 0 34 12"><path d="M1 6H33" stroke="#e1251b" stroke-width="5"/><path d="M1 6H33" stroke="#111" stroke-width="2.4" stroke-dasharray="4 4" class="pulse"/></svg>Closed / not running (flashing)</span>
       <span><svg viewbox="0 0 34 12"><circle cx="17" cy="6" r="4.2" fill="#fff" stroke="#dc241f" stroke-width="2"/><path d="M14.5 3.5l5 5m0-5l-5 5" stroke="#dc241f" stroke-width="1.6" class="pulse"/></svg>Station closed (flashing)</span>
+      <span class="sf"><svg viewbox="0 0 34 12"><circle cx="17" cy="6" r="5" fill="#b3470a"/><path d="M17 3v6M15.4 4.6L17 3l1.6 1.6M15.4 7.4L17 9l1.6-1.6" stroke="#fff" stroke-width="1.1" fill="none"/></svg>Step-free problem</span>
     </div></details>
   </div>
   <aside>
     <div id="stnBox"></div>
     <div id="closedBox"></div>
+    <details id="stepBox" hidden></details>
     <h2>Line status <small id="period">now</small></h2>
     <div id="list"></div>
     <p class="ver" id="ver"></p>
-    <p class="note">Personal, unofficial tool. The map is the official TfL Tube map, loaded directly from <a href="https://content.tfl.gov.uk/standard-tube-map.pdf" target="_blank" rel="noopener">tfl.gov.uk</a> each visit (© Transport for London, for personal use only). Status from the <a href="https://api.tfl.gov.uk" target="_blank" rel="noopener">TfL Unified API</a>; live view refreshes every 2 minutes. Closed sections are worked out from TfL's text and may be approximate. Tap a station name or a station-closed marker for its notices.</p>
+    <p class="note">Personal, unofficial tool. The map is the official TfL Tube map, loaded directly from <a href="https://content.tfl.gov.uk/standard-tube-map.pdf" target="_blank" rel="noopener">tfl.gov.uk</a> each visit (© Transport for London, for personal use only). Status from the <a href="https://api.tfl.gov.uk" target="_blank" rel="noopener">TfL Unified API</a>; live view refreshes every 2 minutes. Closed sections are worked out from TfL's text and may be approximate. Tap a station name or a marker for its notices.</p>
   </aside>
 </main>
 </div>
@@ -163,7 +169,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/p
 // Line colours as drawn in the official PDF (plus panel colours)
 const PDFCOL={'#f63119':'central','#bd5d16':'bakerloo','#ffcb35':'circle','#137c3c':'district','#f79cb3':'hammersmith-city','#70888e':'jubilee','#872054':'metropolitan','#2c2e35':'northern','#102a90':'piccadilly','#0a3797':'piccadilly','#11a7e0':'victoria','#1caae1':'victoria','#80d5bf':'waterloo-city','#6bcfb3':'waterloo-city','#15b8ad':'dlr','#5946a4':'elizabeth','#4c6366':'liberty','#ffa32b':'lioness','#088ecc':'mildmay','#59c274':'suffragette','#b43983':'weaver','#ff2e24':'windrush'};
 const COL={central:'#f63119',bakerloo:'#bd5d16',circle:'#ffcb35',district:'#137c3c','hammersmith-city':'#f79cb3',jubilee:'#70888e',metropolitan:'#872054',northern:'#2c2e35',piccadilly:'#102a90',victoria:'#11a7e0','waterloo-city':'#80d5bf',dlr:'#15b8ad',elizabeth:'#5946a4',liberty:'#4c6366',lioness:'#ffa32b',mildmay:'#088ecc',suffragette:'#59c274',weaver:'#b43983',windrush:'#ff2e24'};
-const VERSION='V1.07';
+const VERSION='V1.08';
 const CAT=s=>[10,18].includes(s)?'good':[1,2,4,16,20].includes(s)?'closed':[3,5,11].includes(s)?'part':[6,8,15].includes(s)?'severe':'minor';
 const RANK={good:0,minor:1,severe:2,part:3,closed:4};
 const $=id=>document.getElementById(id);
@@ -437,6 +443,13 @@ const AREAS={heathrow:['Heathrow Terminal 4','Heathrow Terminal 5'],heathrowairp
 const area=s=>{const v=s.match(/^(.*?)(\s+via\s+.+)?$/i);return(AREAS[nkey(v[1])]||[v[1]]).map(x=>x+(v[2]||''))};
 // other operators, in TfL's capitals or their own spelling (not plain "Southern": TfL says "Southern platform")
 const OTHER_OPS=/\b(?:GREATER ANGLIA|Greater Anglia|GWR|GREAT WESTERN|Great Western|c2c|C2C|HEATHROW EXPRESS|Heathrow Express|SOUTHEASTERN|Southeastern|SOUTHERN|THAMESLINK|Thameslink|SOUTH WESTERN RAILWAY|South Western Railway|CHILTERN|Chiltern Railways|AVANTI|Avanti West Coast|LNER|LONDON NORTHWESTERN|London Northwestern|EUROSTAR|Eurostar)\b/;
+// "no DISTRICT LINE service between…" in another line's message is the District's closure, not this line's.
+// Looks at the last "no … service" before the section: 'own' if it names this line, 'line' if only others, else null.
+function whose(text,id){
+  const p=[...text.matchAll(/\bno\b([^.,;:]*?)\bservices?\b/gi)].at(-1);if(!p)return null;
+  const flat=x=>' '+x.toLowerCase().replace(/&/g,'and').replace(/\bline\b/g,'').replace(/[^a-z]+/g,' ').trim()+' ',said=flat(p[1]);
+  if(lines.some(l=>l.id===id&&said.includes(flat(l.name))))return'own';
+  return lines.some(l=>said.includes(flat(l.name)))?'line':null}
 // What a sentence says about the section it names: "No service between A and B" is closed even when the same message
 // goes on to "MINOR DELAYS between C and D". The last status wording before "between" counts, else "…is suspended" after it.
 const KINDS=[['closed',/\bno\s+(?:[\w&'’-]+\s+){0,6}?(?:services?|trains?)\b|\bsuspended\b|\bclosed\b|\bnot\s+(?:run|running|operate|operating)\b/gi],
@@ -451,7 +464,7 @@ function kindAt(text,from,to){
 // the status a message was filed under, as a drawing style
 const baseKind=s=>s.cat==='part'||s.cat==='closed'?'closed':s.cat==='severe'?'severe':s.sev===9?'minor':'reduced';
 function sectionsFromText(id,text){
-  const n=net[id],out=[],miss=new Set();out.miss=miss;if(!n)return out;
+  const n=net[id],out=[],miss=new Set();out.miss=miss;out.skipped=[];if(!n)return out;
   // An aside before a slash would cut the list short: "Heathrow (all terminals) / Reading".
   // Tidy names first: "St." would end the clause at its full stop, and a short capitalised bracket is part of
   // a station's name ("Langley (Berks)", "Edgware Road (Circle Line)"), not an aside.
@@ -459,7 +472,13 @@ function sectionsFromText(id,text){
   // A sentence about another train company ("no GREATER ANGLIA service between Liverpool Street and Shenfield")
   // isn't about this line: drawing it would highlight track that's open, and its stations aren't on the map.
   // Likewise advice and what does run: "Use DISTRICT LINE services between…", "A special service operates between…"
-  text=text.split(/(?<=[.!?])\s+/).filter(x=>!OTHER_OPS.test(x)&&!/^\s*(?:please\s+)?use\b/i.test(x)&&!/\b(?:replacement|special|shuttle)\b[^.]*\b(?:operates?|runs?)\b/i.test(x)).join(' ');
+  const says=x=>/\bbetween\b/i.test(x)&&KINDS.some(([k,re])=>k!=='good'&&x.search(re)>=0);
+  text=text.split(/(?<=[.!?])\s+/).filter(x=>{
+    if(OTHER_OPS.test(x)&&whose(x,id)!=='own'){if(says(x))out.skipped.push({why:'other',text:x});return false}
+    // one train that stops short or doesn't run ("the 2229 train from Stratford to Richmond will terminate at…"), and first/last train times
+    if(/\bthe\s+\d{4}\b[^.]*\btrains?\b/i.test(x)&&!/\bno (?:service|trains)\b/i.test(x)||/^\s*(?:first|last)\s+(?:through\s+)?trains?\s*:/i.test(x))return false;
+    if(/^\s*(?:alternatively,?\s+)?(?:please\s+)?use\b/i.test(x)||/\b(?:replacement|special|shuttle)\b[^.]*\b(?:operates?|runs?)\b/i.test(x)){if(says(x))out.skipped.push({why:'unclear',text:x});return false}
+    return true}).join(' ');
   // "between West India Quay, Poplar and Stratford": a run of stations, read as one stretch after another
   text=text.replace(/between\s+((?:[A-Z][^,.;:]*?,\s+)+)([A-Z][^,.;:]*?)\s+and\s+([A-Z][^,.;:]*?)(?=\s*[,.;:]|\s+(?:due|while|until|on|from|because|for)\b|$)/g,(m,list,b,c)=>{
     const st=[...list.split(/,\s+/).filter(Boolean),b,c].map(x=>x.trim());if(!st.every(x=>stopOn(x,id)))return m;
@@ -472,6 +491,10 @@ function sectionsFromText(id,text){
   let m;
   while((m=re.exec(text))){
     const kind=kindAt(text,m.index,re.lastIndex);if(kind==='good')continue;
+    const from=Math.max(...['. ','! ','? '].map(x=>text.lastIndexOf(x,m.index)))+1,sentence=text.slice(from).split(/(?<=[.!?])\s/)[0].trim(),had=out.length+miss.size;
+    if(whose(text.slice(from,m.index),id)==='line'){if(!out.skipped.some(x=>x.text===sentence))out.skipped.push({why:'other',text:sentence});continue}
+    // what still runs, said after a closure: "Trains continue to operate between…", "WINDRUSH LINE services operate between…"
+    if(!kind&&/\b(?:trains|services?)\b[^.]*\b(?:operates?|runs?|operating|running)\b[^.]*$/i.test(text.slice(from,m.index))&&(out.some(P=>P.kind==='closed')||/\bcontinues?\b/i.test(text.slice(from,m.index))))continue;
     const raw=m[1].replace(/\s+(?:and|&)$/i,'').split(/\s+(and|&)\s+/i),toks=[];   // "…B and no service between C…": drop the loose "and"
     for(let i=0;i<raw.length;i+=2){const t=raw[i].replace(/^between\s+/i,'').trim();if(!t)continue;
       // keep names that contain "and"/"&" whole: "Heathrow Terminals 2 and 3", "Elephant & Castle"
@@ -490,32 +513,52 @@ function sectionsFromText(id,text){
         if(!ok){const r=leg(a,b);if(r)path=r;else continue}
         if(path.length>1){path.kind=kind;out.push(path)}
       }
+    // says something is wrong between two places, but nothing came of it: don't lose it silently
+    if(kind&&out.length+miss.size===had)out.skipped.push({why:'unclear',text:sentence});
   }
   return out;
 }
 
 /* ---------- status ---------- */
+// planned days start at 04:30, as TfL's do: a closure "until Tuesday" ends at 01:29 on Wednesday and mustn't show on Wednesday
 function windowFor(m){
   const n=new Date(),d=new Date(n);
   if(m==='today'){const e=new Date(n);e.setHours(23,59,0,0);return[n,e,'rest of today']}
-  if(m==='wknd'||m==='next'){d.setHours(0,0,0,0);const dow=d.getDay();let add=dow===6?0:dow===0?-1:6-dow;if(m==='next')add+=7;
+  if(m==='wknd'||m==='next'){d.setHours(4,30,0,0);const dow=d.getDay();let add=dow===6?0:dow===0?-1:6-dow;if(m==='next')add+=7;
     d.setDate(d.getDate()+add);const e=new Date(d);e.setDate(e.getDate()+1);e.setHours(23,59,0,0);
     return[d<n?n:d,e,(m==='next'?'next weekend ':'this weekend ')+d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})]}
-  const[y,mo,da]=m.split('-').map(Number);const s=new Date(y,mo-1,da,0,0),e=new Date(y,mo-1,da,23,59);
+  const[y,mo,da]=m.split('-').map(Number);const s=new Date(y,mo-1,da,4,30),e=new Date(y,mo-1,da,23,59);
   return[s,e,s.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})];
 }
+// a notice's station as the map prints it: TfL's rail names add "London" ("London Euston", "London Liverpool Street")
+function mapName(n){const c=clean(n),short=c.replace(/^London\s+/,'');return!labels.has(nkey(c))&&labels.has(nkey(short))?short:c}
+function addStation(list,name,txt){
+  const p=stationPos(name);if(!p){if(!unplacedStations.includes(name))unplacedStations.push(name);return null}
+  let c=list.find(q=>Math.hypot(q.p[0]-p[0],q.p[1]-p[1])<1);if(!c)list.push(c={p,name,notes:[],times:[]});
+  const same=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');if(!c.notes.some(x=>same(x)===same(txt)))c.notes.push(txt);return c}
+// step-free access lost for a while (a faulty lift, no staff for the ramps), not standing advice about the station
+const stepProblem=t=>/\bno step[- ]free access\b|step[- ]free access (?:to\/from .{3,40} )?is not available|\blift\b[^.]*\bout of (?:service|use)\b/i.test(t)&&!/please note that if travelling/i.test(t);
+let stepStations=[],unplacedStations=[];
+// "Sat 16:40–18:10", "Sun, all day": when a planned closure applies
+function closedWhen(times){
+  const t=times.map(x=>[...x]).sort((a,b)=>a[0]-b[0]),out=[];
+  for(const x of t){const l=out.at(-1);if(l&&x[0]<=l[1]+2*60e3)l[1]=Math.max(l[1],x[1]);else out.push(x)}
+  const day=v=>new Date(v).toLocaleDateString('en-GB',{weekday:'short'}),hm=v=>new Date(v).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  return out.map(([a,b])=>{const A=new Date(a),end=new Date(a);end.setHours(24,0,0,0);
+    if(A.getHours()*60+A.getMinutes()<=300&&b>=+end-60e3){const last=day(b-5*36e5);return day(a)+(last!==day(a)?'–'+last:'')+', all day'}
+    return`${day(a)} ${hm(a)}–${hm(b)}`}).join('; ')}
 async function loadStatus(){
   const my=++loadSeq;loading=true;
   $('stamp').textContent='Updating…';
-  let url,label='now';
+  let url,label='now',disUrl=`${API}/StopPoint/Mode/${MODES}/Disruption`,from=null;
   if(mode==='now')url=`${API}/Line/Mode/${MODES}/Status`;
-  else{const[s,e,lab]=windowFor(mode);label=lab;url=`${API}/Line/${lines.map(l=>l.id).join(',')}/Status/${fmt(s)}/to/${fmt(e)}`}
+  else{const[s,e,lab]=windowFor(mode);label=lab;from=s;disUrl+=`?startDate=${fmt(s)}&endDate=${fmt(e)}`;url=`${API}/Line/${lines.map(l=>l.id).join(',')}/Status/${fmt(s)}/to/${fmt(e)}`}
   try{
-    const[res,dis]=await Promise.all([getJSON(url),getJSON(`${API}/StopPoint/Mode/${MODES}/Disruption`).catch(()=>[])]);
+    const[res,dis]=await Promise.all([getJSON(url),getJSON(disUrl).catch(()=>[])]);
     // lines with problems: fetch their station lists so each station gets its own symbol (cached, once per line)
     await Promise.all(res.filter(r=>(r.lineStatuses||[]).some(s=>![10,18].includes(s.statusSeverity))).map(r=>prepareLine(r.id).catch(()=>{})));
     if(my!==loadSeq)return;   // a newer request (e.g. another period tapped) has taken over
-    status={};closedStations=[];stnNotes={};
+    status={};closedStations=[];stepStations=[];stnNotes={};
     for(const r of res){
       const seen=new Set();
       status[r.id]=(r.lineStatuses||[]).filter(s=>{const k=s.statusSeverity+'|'+s.reason;if(seen.has(k))return false;seen.add(k);return true})
@@ -523,7 +566,7 @@ async function loadStatus(){
       // every disruption: find the stretch(es) of track it names ("between X and Y")
       for(const s of status[r.id]){
         if(s.cat==='good')continue;
-        s.paths=sectionsFromText(r.id,s.reason);s.miss=[...(s.paths.miss||[])];s.line=r.id;s.found=s.paths.length>0;
+        s.paths=sectionsFromText(r.id,s.reason);s.miss=[...(s.paths.miss||[])];s.skipped=s.paths.skipped||[];s.line=r.id;s.found=s.paths.length>0;
         // TfL repeats one message on every status: "Severe delays between A and B... MINOR DELAYS on the rest of the line."
         // The status the "rest of the line" sentence is about covers the whole line; the named sections go on top.
         if(s.desc&&new RegExp(s.desc.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s+(?:on|across)\\s+the\\s+rest\\s+of\\s+(?:the\\s+)?line','i').test(s.reason))s.rest=true;
@@ -542,18 +585,18 @@ async function loadStatus(){
     for(const s of all)if(s.miss)s.miss=s.miss.filter(v=>worthFlag(s.line,v)&&(!unknown(v)||placeKnown.get(nkey(v))));
     const now=Date.now(),live=d=>(!d.fromDate||Date.parse(d.fromDate)<=now)&&(!d.toDate||now<=Date.parse(d.toDate));
     for(const d of dis||[]){
-      const txt=(d.description||'').trim(),name=clean(d.commonName);if(!txt||!name)continue;
+      const txt=(d.description||'').trim(),name=mapName(d.commonName);if(!txt||!name)continue;
       const notes=stnNotes[nkey(name)]??=[];if(!notes.includes(txt))notes.push(txt);
-      // Only a whole station closed right now gets the red marker: TfL's "Closure" type, or plain wording when
+      if(mode==='now'&&!live(d))continue;
+      if(stepProblem(txt))addStation(stepStations,name,txt);
+      // Only a whole station closed (now, or at some time in the chosen period) gets the red marker: TfL's "Closure" type, or plain wording when
       // TfL hasn't typed it. Not "Part Closure" (that's a line section, shown on the line), not a notice
-      // about an entrance, footbridge or lift, and not a closure that's planned for later or already over.
-      if(mode!=='now'||!live(d)||d.type==='Part Closure')continue;
+      // about an entrance, footbridge or lift, nor "Exit Only" (you can still get off there).
+      if(d.type==='Part Closure'||d.type==='Exit Only')continue;
       const worded=/\b(this |the )?station (is|will be|has been|has) (now )?closed|trains (do|will) not stop|not stopping at/i.test(txt)
         &&!/\b(entrance|exit|footbridge|bridge|lift|escalator|subway|ticket hall|platform \d|staircase|stairs|interchange)\b[^.]*\bclosed/i.test(txt);
-      if(d.type==='Closure'||worded){
-        const p=stationPos(name);if(!p)continue;
-        const c=closedStations.find(q=>Math.hypot(q.p[0]-p[0],q.p[1]-p[1])<1);
-        if(c){if(!c.notes.includes(txt))c.notes.push(txt)}else closedStations.push({p,name,notes:[txt]})}
+      if(d.type==='Closure'||worded){const c=addStation(closedStations,name,txt);
+        if(c&&d.fromDate&&d.toDate)c.times.push([Math.max(Date.parse(d.fromDate),+(from||0)),Date.parse(d.toDate)])}
     }
     lastOk=Date.now();
     $('stamp').textContent=(mode==='now'?'Live · updated ':'Planned · fetched ')+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
@@ -582,19 +625,24 @@ function when(p){
   return p.slice(0,3).map(v=>f(v.fromDate)+' – '+f(v.toDate)).join('; ')+(p.length>3?' …':'');
 }
 function renderClosed(){
-  $('closedBox').innerHTML=closedStations.length?`<h2>Stations closed now</h2>`+closedStations.map((c,i)=>
-    `<button class="closed" data-i="${i}"><b>${esc(c.name)}<em>Closed</em></b>${c.notes.map(n=>`<p>${esc(n)}</p>`).join('')}</button>`).join(''):'';
+  const now=mode==='now';
+  $('closedBox').innerHTML=closedStations.length?`<h2>${now?'Stations closed now':'Station closures'}</h2>`+closedStations.map((c,i)=>
+    `<button class="closed" data-i="${i}"><b>${esc(c.name)}<em>${now||!c.times.length?'Closed':'Closed '+esc(closedWhen(c.times))}</em></b>${c.notes.map(n=>`<p>${esc(n)}</p>`).join('')}</button>`).join(''):'';
 }
-$('closedBox').addEventListener('click',e=>{const b=e.target.closest('.closed');if(!b)return;const c=closedStations[+b.dataset.i];if(!c)return;
-  const[x,y]=c.p;fitBox(x-30,y-30,x+30,y+30)});
+for(const[id,list]of[['closedBox',()=>closedStations],['stepBox',()=>stepStations]])$(id).addEventListener('click',e=>{
+  const b=e.target.closest('.closed');if(!b)return;const c=list()[+b.dataset.i];if(!c)return;const[x,y]=c.p;fitBox(x-30,y-30,x+30,y+30)});
+function renderStep(){
+  const box=$('stepBox'),n=stepStations.length;box.hidden=!stepFree;if(!stepFree)return;
+  box.innerHTML=`<summary>Step-free problems (${n} station${n===1?'':'s'})</summary>`+(n?stepStations.map((c,i)=>`<button class="closed step" data-i="${i}"><b>${esc(c.name)}</b>${c.notes.map(x=>`<p>${esc(x)}</p>`).join('')}</button>`).join(''):'<p style="font-size:13px">None reported by TfL.</p>')+
+    '<p style="font-size:13px;color:var(--mute)">Only faults and closures TfL has reported. It doesn\'t show which stations have step-free access to begin with.</p>'}
 function renderList(){
-  renderClosed();
+  renderClosed();renderStep();
   const sorted=[...lines].sort((a,b)=>RANK[lineCat(b.id)]-RANK[lineCat(a.id)]||a.name.localeCompare(b.name));
   reports=[];
   $('list').innerHTML=sorted.map(l=>{
     const c=lineCat(l.id),ss=(status[l.id]||[]).filter(s=>s.cat!=='good');
     const lab=ss.length?[...new Set(ss.map(s=>s.desc))].join(', '):'Good service';
-    return`<button class="ln s-${c}" style="--c:${COL[l.id]||'#888'}" data-id="${esc(l.id)}" aria-pressed="${focus===l.id}"><b>${esc(l.name)}<em>${esc(lab)}</em></b>${ss.filter((s,i)=>!s.reason||ss.findIndex(o=>o.reason===s.reason)===i).map(s=>`<p>${when(s.periods)?`<time>${esc(when(s.periods))}</time>`:''}${esc(s.reason)}${(s.cat!=='good'&&!s.found&&!s.rest&&s.cat!=='closed'&&!ss.some(o=>o.reason===s.reason&&o.found))?(s.trains?' <i>(about individual trains only, so nothing is highlighted)</i>':' <i>(no specific section named, so the whole line is marked)</i>'):''}${s.miss&&s.miss.length?`<i class="warn">⚠ Couldn't find on the map: ${esc(s.miss.join(', '))}. ${s.found?'The rest is shown.':'The whole line is marked instead.'}</i>`:''}<span class="rep" role="button" tabindex="0" data-r="${reports.push(reportText(l,s))-1}">Copy for report</span></p>`).join('')}</button>`}).join('');
+    return`<button class="ln s-${c}" style="--c:${COL[l.id]||'#888'}" data-id="${esc(l.id)}" aria-pressed="${focus===l.id}"><b>${esc(l.name)}<em>${esc(lab)}</em></b>${ss.filter((s,i)=>!s.reason||ss.findIndex(o=>o.reason===s.reason)===i).map(s=>`<p>${when(s.periods)?`<time>${esc(when(s.periods))}</time>`:''}${esc(s.reason)}${(s.cat!=='good'&&!s.found&&!s.rest&&s.cat!=='closed'&&!ss.some(o=>o.reason===s.reason&&o.found))?(s.trains?' <i>(about individual trains only, so nothing is highlighted)</i>':' <i>(no specific section named, so the whole line is marked)</i>'):''}${s.miss&&s.miss.length?`<i class="warn">⚠ Couldn't find on the map: ${esc(s.miss.join(', '))}. ${s.found?'The rest is shown.':'The whole line is marked instead.'}</i>`:''}${(s.skipped||[]).filter(x=>x.why==='unclear').map(x=>`<i class="warn">⚠ This part isn't drawn on the map: “${esc(x.text)}”</i>`).join('')}${(s.skipped||[]).some(x=>x.why==='other')?'<i class="skip">(the part about another line or train company isn\'t drawn here)</i>':''}<span class="rep" role="button" tabindex="0" data-r="${reports.push(reportText(l,s))-1}">Copy for report</span></p>`).join('')}</button>`}).join('');
   $('ver').textContent='Tube Surf '+VERSION;
 }
 // text for "Copy for report": what TfL said and what the map made of it, so a wrong highlight can be fixed
@@ -602,7 +650,7 @@ let reports=[];
 function reportText(l,s){
   const t=new Date().toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   const shown=s.trains?'individual trains only, not highlighted':s.found?`highlighted ${s.paths.length} section${s.paths.length>1?'s':''} (${s.paths.map(p=>p.kind||baseKind(s)).join(', ')})${s.rest?' and the rest of the line ('+baseKind(s)+')':''}`:s.rest?'covers the rest of the line':s.cat==='closed'?'whole line closed':'whole line marked (no section found)';
-  return`Tube Surf ${VERSION} · ${t} · ${$('period').textContent}\n${l.name} (${l.id}): ${s.desc}\nTfL: ${s.reason}\nMap: ${shown}${s.miss&&s.miss.length?` · couldn't find: ${s.miss.join(', ')}`:''}`;
+  return`Tube Surf ${VERSION} · ${t} · ${$('period').textContent}\n${l.name} (${l.id}): ${s.desc}\nTfL: ${s.reason}\nMap: ${shown}${s.miss&&s.miss.length?` · couldn't find: ${s.miss.join(', ')}`:''}${(s.skipped||[]).map(x=>`\nNot drawn (${x.why}): ${x.text}`).join('')}`;
 }
 function copyText(t){
   if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(t);
@@ -620,8 +668,8 @@ function setFocus(id,zoomTo){
   if(id&&zoomTo&&net[id]){const v=net[id].v;fitBox(Math.min(...v.map(p=>p[0])),Math.min(...v.map(p=>p[1])),Math.max(...v.map(p=>p[0])),Math.max(...v.map(p=>p[1])))}
 }
 function showStation(lb){
-  const notes=stnNotes[lb.k]||[],shut=closedStations.some(c=>nkey(c.name)===lb.k);
-  $('stnBox').innerHTML=`<div class="stn"><button class="x" aria-label="Close">×</button><h3>${esc(lb.name)}${shut?' <em style="font-style:normal;font-size:13px;color:#dc241f">Closed now</em>':''}</h3>${notes.length?'<p><b>Current station notices</b></p>'+notes.map(n=>`<p>${esc(n)}</p>`).join(''):'<p>No current station notices.</p>'}</div>`;
+  const notes=stnNotes[lb.k]||[],shut=closedStations.find(c=>nkey(c.name)===lb.k),forWhen=mode==='now'?'':' for '+$('period').textContent;
+  $('stnBox').innerHTML=`<div class="stn"><button class="x" aria-label="Close">×</button><h3>${esc(lb.name)}${shut?` <em style="font-style:normal;font-size:13px;color:#dc241f">${mode==='now'||!shut.times.length?'Closed now':'Closed '+esc(closedWhen(shut.times))}</em>`:''}</h3>${notes.length?`<p><b>${forWhen?'Station notices'+esc(forWhen):'Current station notices'}</b></p>`+notes.map(n=>`<p>${esc(n)}</p>`).join(''):`<p>No ${forWhen?'station notices'+esc(forWhen):'current station notices'}.</p>`}</div>`;
   $('stnBox').querySelector('.x').onclick=()=>{$('stnBox').innerHTML=''};
   $('stnBox').scrollIntoView({block:'nearest'});
 }
@@ -662,7 +710,8 @@ function drawOverlay(){
   }
   if(focus)dim=`<rect x="-5000" y="-5000" width="12000" height="12000" fill="#fff" opacity=".78"/>`;
   const rings=closedStations.map(({p:[x,y]})=>`<circle cx="${x}" cy="${y}" r="3.4" fill="#fff" stroke="#dc241f" stroke-width="1.5"/><path d="M${x-1.8} ${y-1.8}l3.6 3.6m0-3.6l-3.6 3.6" stroke="#dc241f" stroke-width="1.1" class="pulse"/>`).join('');
-  ov.innerHTML=`<g fill="none" stroke-linecap="round" stroke-linejoin="round">${under}${dim}${top}</g>${rings}`;
+  const steps=stepFree?stepStations.filter(c=>!closedStations.some(q=>Math.hypot(q.p[0]-c.p[0],q.p[1]-c.p[1])<1)).map(({p:[x,y]})=>`<circle cx="${x}" cy="${y}" r="3.6" fill="#b3470a" stroke="#fff" stroke-width=".8"/><path d="M${x} ${y-2.2}v4.4m-1.2 -3.2l1.2 -1.2l1.2 1.2m-2.4 2l1.2 1.2l1.2 -1.2" stroke="#fff" stroke-width=".8" fill="none"/>`).join(''):'';
+  ov.innerHTML=`<g fill="none" stroke-linecap="round" stroke-linejoin="round">${under}${dim}${top}</g>${steps}${rings}`;
 }
 
 /* ---------- pan, zoom, sharp re-render ---------- */
@@ -713,6 +762,7 @@ async function renderBase(){
 // Fare zones: the map draws them as grey bands (plus the blue "outside fare zones" area) and grey zone numerals.
 // Only pdf.js draws on canvases in this page, so skipping those fills while rendering hides the zones.
 const ZONE_FILL=new Set(['#ececed','#e2e2e3','#f5f6f6','#e2eef8']),ZONE_TEXT=new Set(['#babbbd','#ececed']);
+let stepFree=false;try{stepFree=localStorage.getItem('tube-step')==='1'}catch(e){}
 let zones=false;try{zones=localStorage.getItem('tube-zones')==='1'}catch(e){}
 {const P=CanvasRenderingContext2D.prototype,f=P.fill,t=P.fillText;
   P.fill=function(...a){if(!zones&&ZONE_FILL.has(this.fillStyle))return;return f.apply(this,a)};
@@ -722,6 +772,11 @@ function setZones(z){zones=z;$('bZones').setAttribute('aria-pressed',z);
   try{localStorage.setItem('tube-zones',z?'1':'0')}catch(e){}
   if(page){renderBase();clearTimeout(detailTimer);renderDetail()}}
 $('bZones').onclick=()=>setZones(!zones);
+function setStep(v){stepFree=v;$('bStep').setAttribute('aria-pressed',v);mapEl.classList.toggle('stepfree',v);
+  $('bStep').title=v?'Marking stations with step-free problems. Click to hide.':'Click to mark stations with step-free problems, such as faulty lifts.';
+  try{localStorage.setItem('tube-step',v?'1':'0')}catch(e){}}
+$('bStep').onclick=()=>{setStep(!stepFree);renderStep();drawOverlay()};
+setStep(stepFree);
 setZones(zones);
 // Key: open by default on wide screens, folded into a "Key" button on phones
 if(innerWidth>760)$('legend').open=true;
@@ -739,7 +794,7 @@ const up=e=>{ptrs.delete(e.pointerId);pinch=0;if(!ptrs.size){mapEl.classList.rem
 mapEl.addEventListener('pointerup',e=>{const wasClick=moved<6&&ptrs.size===1;up(e);if(!wasClick||!PW)return;
   const b=mapEl.getBoundingClientRect(),x=(e.clientX-b.left-view.tx)/view.k,y=(e.clientY-b.top-view.ty)/view.k;
   // a tap on a station-closed marker opens that station's notices
-  const cs=closedStations.find(c=>Math.hypot(c.p[0]-x,c.p[1]-y)<5);
+  const cs=[...closedStations,...(stepFree?stepStations:[])].find(c=>Math.hypot(c.p[0]-x,c.p[1]-y)<5);
   if(cs&&!$('map').classList.contains('plain')){showStation({name:cs.name,k:nkey(cs.name)});return}
   const lb=pickLabel(x,y);
   if(lb){showStation(lb);return}
@@ -780,7 +835,7 @@ $('day').onchange=e=>{if(e.target.value)setMode(e.target.value)};
 // runs them through the same code as live messages, and checks the path goes through the right stations
 // and no others. Click a problem to see it on the map: magenta = path drawn, circles = stations
 // (magenta = missed or wrongly included). Also runs some tricky real-world phrasings.
-// [line, message, the stations each section must pass, the status each of those sections must be drawn in (optional)]
+// [line, message, the stations each section must pass, the status each of those sections must be drawn in (optional), how many sections in all (optional)]
 const PHRASES=[
   ['district',"District Line: No service between East Ham and Barking eastbound only and between Upney and East Ham westbound only due to planned engineering work. NO SERVICE between Earl's Court and Kensington (Olympia) due to our amended Christmas timetable. MINOR DELAYS between Earl's Court and Ealing Broadway/Richmond while we help a person ill on a train at Earl's Court and between Earl's Court and Wimbledon due to train cancellations. GOOD SERVICE on the rest of the line.",
     [['East Ham','Barking'],["Earl's Court",'Kensington (Olympia)'],["Earl's Court",'Hammersmith','Ealing Broadway'],["Earl's Court",'Hammersmith','Richmond'],["Earl's Court",'Wimbledon']],['closed','closed','minor','minor','minor']],
@@ -788,6 +843,13 @@ const PHRASES=[
     [['Harrow-on-the-Hill','Rayners Lane','Uxbridge'],['Watford','Croxley','Moor Park']],['closed','minor']],
   ['elizabeth','ELIZABETH LINE: Sunday 27 to Wednesday 30 December, no service between Paddington and Heathrow (all terminals) / Reading. Use GWR services between Slough and Reading. Use PICCADILLY LINE services between Central London and Heathrow, and between Heathrow terminals.',
     [['Paddington','Hayes & Harlington','Heathrow Terminal 4'],['Paddington','Hayes & Harlington','Heathrow Terminal 5'],['Paddington','Hayes & Harlington','Slough','Reading']],['closed','closed','closed']],
+  ['piccadilly','PICCADILLY LINE: Saturday 30 January, no service between Cockfosters and Heathrow. Trains continue to operate during the day between Acton Town and Rayners Lane.',[['Cockfosters','Arnos Grove','Acton Town','Hounslow West']],['closed'],2],
+  ['mildmay','MILDMAY LINE: Saturday 9 January, no service between Camden Road and Stratford. WINDRUSH LINE services operate between Highbury & Islington and Dalston Junction.',[['Camden Road','Homerton','Stratford']],['closed'],1],
+  ['mildmay','MILDMAY LINE: Tuesday 29 December, no service between Gospel Oak and Richmond. In addition, the 2229 train from Stratford to Richmond will terminate at Camden Road at 2249',[['Gospel Oak','Richmond']],['closed'],1],
+  ['windrush',"WINDRUSH LINE: Sunday 7 February, after 2215, no service between Highbury & Islington and Dalston Junction. Alternatively, use local bus route 30 between Highbury & Islington, Canonbury and Dalston. Last through trains: Highbury & Islington to Dalston Junction 2219.",[['Highbury & Islington','Canonbury','Dalston Junction']],['closed'],1],
+  ['metropolitan','METROPOLITAN LINE: Sunday 3 January, no service between Watford and Moor Park. There will also be no PICCADILLY LINE service between Rayners Lane and Uxbridge.',[['Watford','Croxley','Moor Park']],['closed'],1],
+  ['elizabeth','There will be no ELIZABETH LINE or GREATER ANGLIA services between Stratford and Shenfield on Sunday.',[['Stratford','Romford','Shenfield']],['closed'],1],
+  ['district','No DISTRICT or HAMMERSMITH & CITY LINE service between East Ham and Barking.',[['East Ham','Barking']],['closed'],1],
   ['victoria','Severe delays between Brixton and Victoria and no service between Seven Sisters and Walthamstow Central due to a test.',
     [['Brixton','Stockwell','Victoria'],['Seven Sisters','Blackhorse Road','Walthamstow Central']],['severe','closed']],
   ['jubilee','The line between Stanmore and Wembley Park is suspended. A reduced service operates between Waterloo and Stratford.',
@@ -892,7 +954,8 @@ async function selfTest(){
   }
   for(const s of await Promise.all(lines.map(l=>lineStations(l.id))))for(const x of s?.stations||[])stnKeys.add(nkey(x.name));
   await Promise.all(PHRASES.flatMap(([id,text])=>net[id]?[...(sectionsFromText(id,text).miss||[])].filter(x=>!stnKeys.has(nkey(x))).map(tflKnows):[]));
-  for(const[id,text,groups,kinds]of PHRASES)if(net[id]){check(id,text,groups.map(g=>[g]));
+  for(const[id,text,groups,kinds,count]of PHRASES)if(net[id]){check(id,text,groups.map(g=>[g]));
+    {const P=sectionsFromText(id,text),u=P.skipped.filter(x=>x.why==='unclear');if(count&&P.length!==count)report(id,`draws ${P.length} sections, should be ${count}`,text,P);if(u.length)report(id,'left out: '+u.map(x=>x.text).join(' / '),text)}
     // and drawn in the right status: every section through these stations, not just one of them
     const paths=sectionsFromText(id,text);
     (kinds||[]).forEach((want,i)=>{const pts=groups[i].map(n=>linePt(n,id)).filter(Boolean),on=paths.filter(P=>pts.every(p=>nearRaw(p,[P])<TOL));
